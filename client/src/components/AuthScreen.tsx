@@ -110,15 +110,15 @@ export function AuthScreen({ onAuthenticated }: Props) {
             </div>
 
             <h1 className="text-3xl font-extrabold tracking-tight text-white sm:text-5xl leading-tight">
-              Save Crops Before the{' '}
-              <span className="bg-gradient-to-r from-amber-300 via-yellow-200 to-emerald-300 bg-clip-text text-transparent animate-gradient-text">
-                Tufan
-              </span>
-              . Protect Every{' '}
-              <span className="bg-gradient-to-r from-emerald-300 to-teal-200 bg-clip-text text-transparent">
-                PMFBY Claim
+              From{' '}
+              <span className="bg-gradient-to-r from-emerald-300 via-teal-200 to-amber-300 bg-clip-text text-transparent animate-gradient-text">
+                Field Diagnosis
               </span>{' '}
-              After.
+              to{' '}
+              <span className="bg-gradient-to-r from-amber-300 to-yellow-200 bg-clip-text text-transparent">
+                72-Hour Storm Claims
+              </span>{' '}
+              — Built for Every Village.
             </h1>
 
             <p className="max-w-xl text-sm sm:text-base leading-relaxed text-emerald-100/85">
