@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: cropsos-kavach
+    runtime: node
+    plan: free
+    buildCommand: npm install --include=dev && npm --prefix server install --include=dev && npm --prefix client install --include=dev && npm run build
+    startCommand: npm start
+    envVars:
+      - key: JWT_SECRET
+        generateValue: true

@@ -1,0 +1,485 @@
+import type {
+  CalamityType,
+  ClaimWithCountdown,
+  CropCase,
+  DiagnosisResult,
+  OutbreakAlert,
+  PmfbyClaim,
+  StormSurvivalAdvice,
+  TreatmentOption,
+} from '../types.js';
+
+interface ProblemTemplate {
+  problem_id: string;
+  problem_name: string;
+  category: string;
+  crops: string[];
+  symptoms: string[];
+  weather_triggers: string[];
+  severity: 'high' | 'medium' | 'low';
+  summary: string;
+  preventive_steps: string[];
+  treatments: Omit<TreatmentOption, 'local_success_rate' | 'local_sample_size'>[];
+}
+
+export const PROBLEM_CATALOG: ProblemTemplate[] = [
+  {
+    problem_id: 'bacterial_leaf_blight',
+    problem_name: 'Bacterial Leaf Blight',
+    category: 'Bacterial Disease',
+    crops: ['Paddy'],
+    symptoms: ['yellow_leaf_tips', 'water_soaked_lesions', 'wilting'],
+    weather_triggers: ['cyclone_rain', 'heavy_rain', 'humid'],
+    severity: 'high',
+    summary:
+      'Triggered by wind-driven cyclone rain and standing water; causes yellowing from leaf tips downward.',
+    preventive_steps: [
+      'Drain excess standing water from paddy bunds immediately.',
+      'Avoid top-dressing urea/nitrogen until leaves dry.',
+      'Keep field bunds weed-free.',
+    ],
+    treatments: [
+      {
+        id: 'copper_streptocycline',
+        name: 'Copper Oxychloride + Streptocycline Spray',
+        type: 'chemical',
+        cost_per_acre_inr: 480,
+        phi_days: 14,
+        dosage: '500g Copper Oxychloride + 15g Streptocycline in 200L water/acre',
+        global_efficacy: 82,
+      },
+      {
+        id: 'neem_pseudomonas',
+        name: 'Pseudomonas fluorescens + Field Drainage',
+        type: 'biological',
+        cost_per_acre_inr: 260,
+        phi_days: 0,
+        dosage: '1 kg Pseudomonas fluorescens in 200L water/acre + immediate drainage',
+        global_efficacy: 74,
+      },
+    ],
+  },
+  {
+    problem_id: 'rice_blast',
+    problem_name: 'Rice Blast (Neck & Leaf)',
+    category: 'Fungal Disease',
+    crops: ['Paddy'],
+    symptoms: ['diamond_spots', 'neck_rot', 'yellow_leaf_tips'],
+    weather_triggers: ['humid', 'heavy_rain'],
+    severity: 'high',
+    summary:
+      'Spindle/diamond-shaped grey spots on leaves or blackened panicle neck during cool humid nights.',
+    preventive_steps: [
+      'Use balanced potash; avoid excess nitrogen.',
+      'Maintain shallow water rather than deep stagnation.',
+    ],
+    treatments: [
+      {
+        id: 'tricyclazole_spray',
+        name: 'Tricyclazole 75% WP Spray',
+        type: 'chemical',
+        cost_per_acre_inr: 420,
+        phi_days: 21,
+        dosage: '120g in 200L water/acre',
+        global_efficacy: 85,
+      },
+      {
+        id: 'trichoderma_foliar',
+        name: 'Trichoderma viride + Neem Extract',
+        type: 'organic',
+        cost_per_acre_inr: 220,
+        phi_days: 0,
+        dosage: '1L bio-formulation in 200L water/acre',
+        global_efficacy: 68,
+      },
+    ],
+  },
+  {
+    problem_id: 'late_blight',
+    problem_name: 'Late Blight (Phytophthora)',
+    category: 'Fungal Disease',
+    crops: ['Tomato', 'Potato'],
+    symptoms: ['dark_water_spots', 'white_mold_underside', 'fruit_rot'],
+    weather_triggers: ['heavy_rain', 'cyclone_rain', 'humid'],
+    severity: 'high',
+    summary:
+      'Fast-spreading dark water-soaked patches on leaves and stems after unseasonal rain.',
+    preventive_steps: [
+      'Remove and destroy badly infected lower leaves away from field.',
+      'Improve ridge drainage so roots do not stay waterlogged.',
+    ],
+    treatments: [
+      {
+        id: 'mancozeb_cymoxanil',
+        name: 'Cymoxanil + Mancozeb Preventive Spray',
+        type: 'chemical',
+        cost_per_acre_inr: 540,
+        phi_days: 10,
+        dosage: '400g in 200L water/acre',
+        global_efficacy: 86,
+      },
+      {
+        id: 'bordeaux_organic',
+        name: 'Copper Soap / Bordeaux Mixture (1%)',
+        type: 'organic',
+        cost_per_acre_inr: 310,
+        phi_days: 3,
+        dosage: 'Spray evenly on leaf undersides in dry afternoon window',
+        global_efficacy: 72,
+      },
+    ],
+  },
+  {
+    problem_id: 'chilli_leaf_curl',
+    problem_name: 'Chilli Leaf Curl (Thrips/Mites Vector)',
+    category: 'Pest & Viral Complex',
+    crops: ['Chilli'],
+    symptoms: ['curled_leaves', 'stunted_growth', 'leaf_drop'],
+    weather_triggers: ['humid', 'dry_heat'],
+    severity: 'medium',
+    summary:
+      'Upward or downward leaf curling caused by thrips/mites transmitting curl virus.',
+    preventive_steps: [
+      'Install 12–15 yellow/blue sticky traps per acre.',
+      'Uproot severely virus-stunted plants early.',
+    ],
+    treatments: [
+      {
+        id: 'neem_soap_spray',
+        name: 'Neem Oil (1500 ppm) + Yellow Sticky Traps',
+        type: 'organic',
+        cost_per_acre_inr: 280,
+        phi_days: 1,
+        dosage: '600ml Neem Oil (1500 ppm) in 200L water/acre',
+        global_efficacy: 76,
+      },
+      {
+        id: 'spinosad_spray',
+        name: 'Spinosad 45% SC Targeted Spray',
+        type: 'biological',
+        cost_per_acre_inr: 620,
+        phi_days: 7,
+        dosage: '75ml in 200L water/acre',
+        global_efficacy: 84,
+      },
+    ],
+  },
+  {
+    problem_id: 'cotton_bollworm_rot',
+    problem_name: 'Boll Rot & Rain-Soaked Boll Damage',
+    category: 'Storm & Fungal Complex',
+    crops: ['Cotton'],
+    symptoms: ['fruit_rot', 'water_soaked_lesions', 'wilting'],
+    weather_triggers: ['heavy_rain', 'cyclone_rain', 'waterlogging'],
+    severity: 'high',
+    summary:
+      'Opened cotton bolls rot rapidly after unseasonal rain and high humidity.',
+    preventive_steps: [
+      'Pick dry/partially opened bolls immediately between rain spells.',
+      'Open drainage furrows between cotton rows.',
+    ],
+    treatments: [
+      {
+        id: 'carbendazim_copper',
+        name: 'Copper Oxychloride + Field Drainage',
+        type: 'chemical',
+        cost_per_acre_inr: 450,
+        phi_days: 15,
+        dosage: '500g in 200L water/acre',
+        global_efficacy: 79,
+      },
+      {
+        id: 'trichoderma_soil_drench',
+        name: 'Trichoderma + Raised Furrow Drainage',
+        type: 'organic',
+        cost_per_acre_inr: 250,
+        phi_days: 0,
+        dosage: '1kg Trichoderma mixed with 50kg FYM near root zone',
+        global_efficacy: 70,
+      },
+    ],
+  },
+  {
+    problem_id: 'root_rot_waterlogging',
+    problem_name: 'Waterlogging Root Rot & Wilt Stress',
+    category: 'Storm & Soil Stress',
+    crops: ['Paddy', 'Cotton', 'Chilli', 'Tomato', 'Wheat'],
+    symptoms: ['wilting', 'root_browning', 'yellow_leaf_tips'],
+    weather_triggers: ['waterlogging', 'cyclone_rain', 'heavy_rain'],
+    severity: 'high',
+    summary:
+      'Prolonged standing water suffocates roots and invites fungal root rot.',
+    preventive_steps: [
+      'Cut emergency drainage channels to lowest field corner.',
+      'Do not apply heavy basal fertilizer until soil drains.',
+    ],
+    treatments: [
+      {
+        id: 'drainage_trichoderma',
+        name: 'Emergency Drainage + Trichoderma Root Drench',
+        type: 'biological',
+        cost_per_acre_inr: 240,
+        phi_days: 0,
+        dosage: '1kg Trichoderma viride in 200L water drench after draining',
+        global_efficacy: 81,
+      },
+      {
+        id: 'potash_foliar_boost',
+        name: 'SOP (0-0-50) Foliar Recovery Spray',
+        type: 'chemical',
+        cost_per_acre_inr: 320,
+        phi_days: 3,
+        dosage: '1kg Potassium Sulphate in 200L water/acre',
+        global_efficacy: 75,
+      },
+    ],
+  },
+];
+
+function computeTreatmentLocalStats(
+  treatmentId: string,
+  district: string,
+  historicalCases: CropCase[]
+): { local_success_rate: number | null; local_sample_size: number } {
+  const districtMatches = historicalCases.filter(
+    (c) =>
+      c.selected_treatment_id === treatmentId &&
+      c.district.toLowerCase() === district.toLowerCase() &&
+      c.outcome_status !== 'pending'
+  );
+
+  const pool =
+    districtMatches.length > 0
+      ? districtMatches
+      : historicalCases.filter(
+          (c) => c.selected_treatment_id === treatmentId && c.outcome_status !== 'pending'
+        );
+
+  if (pool.length === 0) {
+    return { local_success_rate: null, local_sample_size: 0 };
+  }
+
+  let scoreSum = 0;
+  for (const c of pool) {
+    if (c.outcome_status === 'recovered') scoreSum += 1;
+    else if (c.outcome_status === 'partial') scoreSum += 0.5;
+  }
+
+  return {
+    local_success_rate: Math.round((scoreSum / pool.length) * 100),
+    local_sample_size: pool.length,
+  };
+}
+
+export function diagnoseCropProblem(
+  input: {
+    crop_name: string;
+    district: string;
+    weather_condition: string;
+    symptoms: string[];
+    description?: string;
+  },
+  historicalCases: CropCase[]
+): DiagnosisResult[] {
+  const scored = PROBLEM_CATALOG.map((tpl) => {
+    let score = 20;
+    const cropMatch = tpl.crops.some(
+      (c) => c.toLowerCase() === input.crop_name.trim().toLowerCase()
+    );
+    if (cropMatch) score += 35;
+
+    const symptomHits = input.symptoms.filter((s) => tpl.symptoms.includes(s)).length;
+    score += symptomHits * 18;
+
+    if (tpl.weather_triggers.includes(input.weather_condition)) {
+      score += 12;
+    }
+
+    const desc = (input.description ?? '').toLowerCase();
+    if (desc && tpl.problem_name.toLowerCase().split(' ').some((w) => w.length > 4 && desc.includes(w))) {
+      score += 10;
+    }
+
+    const confidence = Math.min(97, Math.max(25, score));
+
+    const enrichedTreatments: TreatmentOption[] = tpl.treatments
+      .map((tr) => {
+        const stats = computeTreatmentLocalStats(tr.id, input.district, historicalCases);
+        return {
+          ...tr,
+          local_success_rate: stats.local_success_rate,
+          local_sample_size: stats.local_sample_size,
+        };
+      })
+      .sort((a, b) => {
+        const scoreA = a.local_success_rate ?? a.global_efficacy;
+        const scoreB = b.local_success_rate ?? b.global_efficacy;
+        return scoreB - scoreA;
+      });
+
+    return {
+      problem_id: tpl.problem_id,
+      problem_name: tpl.problem_name,
+      category: tpl.category,
+      severity: tpl.severity,
+      confidence_score: confidence,
+      summary: tpl.summary,
+      preventive_steps: tpl.preventive_steps,
+      treatments: enrichedTreatments,
+      cropMatch,
+    };
+  });
+
+  return scored
+    .sort((a, b) => {
+      if (a.cropMatch !== b.cropMatch) return a.cropMatch ? -1 : 1;
+      return b.confidence_score - a.confidence_score;
+    })
+    .slice(0, 3)
+    .map(({ cropMatch: _ignore, ...rest }) => rest);
+}
+
+export function computeClaimCountdowns(
+  claims: PmfbyClaim[],
+  nowMs: number = Date.now()
+): ClaimWithCountdown[] {
+  return claims.map((claim) => {
+    const startMs = new Date(claim.calamity_timestamp).getTime();
+    const deadlineMs = startMs + 72 * 60 * 60 * 1000;
+    const diffMs = deadlineMs - nowMs;
+
+    const totalMinutes = Math.max(0, Math.floor(diffMs / (1000 * 60)));
+    const hoursRemaining = Math.floor(totalMinutes / 60);
+    const minutesRemaining = totalMinutes % 60;
+
+    let urgencyTier: ClaimWithCountdown['urgency_tier'];
+    if (claim.status !== 'draft') {
+      urgencyTier = 'submitted';
+    } else if (diffMs <= 0) {
+      urgencyTier = 'expired';
+    } else if (hoursRemaining < 12) {
+      urgencyTier = 'critical';
+    } else if (hoursRemaining < 36) {
+      urgencyTier = 'urgent';
+    } else {
+      urgencyTier = 'normal';
+    }
+
+    return {
+      ...claim,
+      hours_remaining: hoursRemaining,
+      minutes_remaining: minutesRemaining,
+      urgency_tier: urgencyTier,
+      deadline_iso: new Date(deadlineMs).toISOString(),
+    };
+  });
+}
+
+export function detectOutbreaks(
+  cases: CropCase[],
+  nowMs: number = Date.now()
+): OutbreakAlert[] {
+  const fourteenDaysMs = 14 * 24 * 60 * 60 * 1000;
+  const groups = new Map<string, CropCase[]>();
+
+  for (const c of cases) {
+    const ts = new Date(c.created_at.replace(' ', 'T') + (c.created_at.includes('T') ? '' : 'Z')).getTime();
+    if (!Number.isNaN(ts) && nowMs - ts > fourteenDaysMs) continue;
+
+    const key = `${c.district.toLowerCase()}::${c.predicted_problem_id}`;
+    const list = groups.get(key) ?? [];
+    list.push(c);
+    groups.set(key, list);
+  }
+
+  const alerts: OutbreakAlert[] = [];
+  for (const group of groups.values()) {
+    if (group.length >= 2) {
+      const sorted = [...group].sort((a, b) => b.created_at.localeCompare(a.created_at));
+      const latest = sorted[0];
+      alerts.push({
+        district: latest.district,
+        pincode: latest.pincode,
+        problem_id: latest.predicted_problem_id,
+        problem_name: latest.predicted_problem_name,
+        crop_name: latest.crop_name,
+        case_count: group.length,
+        latest_case_date: latest.created_at.slice(0, 10),
+        severity: group.length >= 3 ? 'critical' : 'warning',
+      });
+    }
+  }
+
+  return alerts.sort((a, b) => b.case_count - a.case_count);
+}
+
+export function getStormSurvivalAdvice(
+  cropName: string,
+  growthStage: string,
+  calamityType: CalamityType,
+  soilType: string = 'alluvial'
+): StormSurvivalAdvice {
+  const stage = growthStage.toLowerCase();
+  const crop = cropName.toLowerCase();
+
+  let headline = `Immediate Storm Protection for ${cropName} (${growthStage})`;
+  let riskLevel: 'high' | 'medium' | 'low' =
+    calamityType === 'cyclone' || calamityType === 'hailstorm' ? 'high' : 'medium';
+
+  const steps: string[] = [];
+
+  if (stage.includes('harvest') || stage.includes('mature')) {
+    headline = `Emergency Harvest & Dry Storage Alert for ${cropName}`;
+    riskLevel = 'high';
+    steps.push(
+      `Harvest mature ${cropName} immediately before ${calamityType.replace('_', ' ')} hits.`,
+      'Move cut bundles to raised ground or Panchayat covered godown and cover with waterproof tarpaulin.',
+      'Take timestamped Before/After photos if storm hits before harvest so you can file a 72-hour PMFBY claim.'
+    );
+  } else if (crop.includes('paddy') || crop.includes('wheat')) {
+    steps.push(
+      'Open drainage cuts in field bunds so rainwater does not submerge plants above crown/panicle level.',
+      'Postpone all urea/fertilizer spraying until wind and rain stop completely.',
+      'After the storm passes, inspect within 24 hours for Bacterial Leaf Blight or lodging and log a 72h PMFBY claim if damaged.'
+    );
+  } else if (crop.includes('tomato') || crop.includes('chilli') || crop.includes('banana')) {
+    steps.push(
+      'Reinforce bamboo/wire staking and tighten ties so cyclone winds do not snap stems.',
+      'Clear furrow channels between raised beds to prevent Phytophthora root & fruit rot.',
+      'Pick ripe/semi-ripe fruits early and store under dry shade; spray protective copper/neem once leaves dry.'
+    );
+  } else {
+    steps.push(
+      'Clear field drainage outlets immediately to prevent standing water around roots.',
+      'Avoid spraying pesticides during wind or rain—wait for a dry 6-hour window.',
+      'Capture geo-tagged/timestamped field photos before and after the storm for PMFBY 72-hour reporting.'
+    );
+  }
+
+  // Add soil/land-specific guidance based on district land type
+  if (soilType === 'black_cotton') {
+    steps.push(
+      'Black Cotton Soil (Regur) holds waterlogging longer: dig deeper 1.5 ft drainage trenches along field slope.'
+    );
+  } else if (soilType === 'coastal_saline') {
+    steps.push(
+      'Coastal Saline Land: flush saltwater intrusion with freshwater and apply gypsum/organic mulch after storm.'
+    );
+  } else if (soilType === 'red_loamy') {
+    steps.push(
+      'Red Loamy Soil drains fast but erodes easily: place bund/sandbag checks to stop topsoil washout.'
+    );
+  }
+
+  const voiceScript = `${headline}. ${steps.map((s, i) => `Step ${i + 1}: ${s}`).join(' ')}`;
+
+  return {
+    crop_name: cropName,
+    growth_stage: growthStage,
+    calamity_type: calamityType,
+    risk_level: riskLevel,
+    headline,
+    steps,
+    voice_script: voiceScript,
+  };
+}
