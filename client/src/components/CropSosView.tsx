@@ -18,6 +18,23 @@ interface Props {
   onRefresh: () => Promise<void>;
 }
 
+const CROP_CARDS = [
+  { id: 'Paddy', emoji: '🌾', hi: 'धान' },
+  { id: 'Cotton', emoji: '☁️', hi: 'कपास' },
+  { id: 'Tomato', emoji: '🍅', hi: 'टमाटर' },
+  { id: 'Chilli', emoji: '🌶️', hi: 'मिर्च' },
+  { id: 'Wheat', emoji: '🌾', hi: 'गेहूं' },
+  { id: 'Potato', emoji: '🥔', hi: 'आलू' },
+];
+
+const WEATHER_CARDS = [
+  { id: 'cyclone_rain', label: 'Cyclone / Tufan', emoji: '🌪️' },
+  { id: 'heavy_rain', label: 'Heavy Rain', emoji: '🌧️' },
+  { id: 'waterlogging', label: 'Waterlogging', emoji: '🌊' },
+  { id: 'humid', label: 'Humid / Cloudy', emoji: '☁️' },
+  { id: 'dry_heat', label: 'Dry Heatwave', emoji: '☀️' },
+];
+
 const SYMPTOM_OPTIONS = [
   { id: 'yellow_leaf_tips', label: 'Yellowing Leaf Tips' },
   { id: 'water_soaked_lesions', label: 'Water-Soaked Spots' },
@@ -172,44 +189,70 @@ export function CropSosView({ cases, experts, defaultDistrict, defaultVillage, o
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div className="space-y-3">
           <div>
-            <label className="block text-xs text-slate-400 mb-1">Crop</label>
-            <select
-              value={cropName}
-              onChange={(e) => setCropName(e.target.value)}
-              className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
-            >
-              {['Paddy', 'Cotton', 'Tomato', 'Chilli', 'Wheat', 'Potato'].map((c) => (
-                <option key={c}>{c}</option>
-              ))}
-            </select>
+            <label className="block text-xs text-slate-400 mb-2">
+              1. Tap Your Crop (फसल चुनें)
+            </label>
+            <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+              {CROP_CARDS.map((c) => {
+                const active = cropName === c.id;
+                return (
+                  <button
+                    type="button"
+                    key={c.id}
+                    onClick={() => setCropName(c.id)}
+                    className={`flex flex-col items-center justify-center rounded-xl border py-2.5 px-2 text-xs font-medium transition duration-200 hover:-translate-y-0.5 cursor-pointer ${
+                      active
+                        ? 'border-emerald-400 bg-emerald-500/20 text-white shadow-md shadow-emerald-900/30'
+                        : 'border-slate-800 bg-slate-950 text-slate-300 hover:border-slate-700'
+                    }`}
+                  >
+                    <span className="text-xl mb-1">{c.emoji}</span>
+                    <span>{c.id}</span>
+                    <span className="text-[10px] text-slate-400">{c.hi}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
-          <div>
-            <label className="block text-xs text-slate-400 mb-1">Growth Stage</label>
-            <select
-              value={growthStage}
-              onChange={(e) => setGrowthStage(e.target.value)}
-              className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
-            >
-              {['Seedling', 'Vegetative', 'Flowering', 'Fruiting / Boll', 'Ready to Harvest'].map((s) => (
-                <option key={s}>{s}</option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="block text-xs text-slate-400 mb-1">Recent Weather</label>
-            <select
-              value={weather}
-              onChange={(e) => setWeather(e.target.value)}
-              className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
-            >
-              <option value="cyclone_rain">Cyclone / Tufan Rain</option>
-              <option value="heavy_rain">Heavy Unseasonal Rain</option>
-              <option value="waterlogging">Standing Water / Flood</option>
-              <option value="humid">Humid &amp; Cloudy</option>
-              <option value="dry_heat">Dry Heatwave</option>
-            </select>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="block text-xs text-slate-400 mb-1">2. Growth Stage</label>
+              <select
+                value={growthStage}
+                onChange={(e) => setGrowthStage(e.target.value)}
+                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+              >
+                {['Seedling', 'Vegetative', 'Flowering', 'Fruiting / Boll', 'Ready to Harvest'].map((s) => (
+                  <option key={s}>{s}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs text-slate-400 mb-1">3. Recent Weather</label>
+              <div className="flex flex-wrap gap-1.5">
+                {WEATHER_CARDS.map((w) => {
+                  const active = weather === w.id;
+                  return (
+                    <button
+                      type="button"
+                      key={w.id}
+                      onClick={() => setWeather(w.id)}
+                      className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs transition cursor-pointer ${
+                        active
+                          ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200'
+                          : 'border-slate-800 bg-slate-950 text-slate-300 hover:border-slate-700'
+                      }`}
+                    >
+                      <span>{w.emoji}</span>
+                      <span>{w.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           </div>
         </div>
 

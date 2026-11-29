@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   CloudLightning,
   Clock,
@@ -57,6 +57,20 @@ export function KisanKavachView({ claims, defaultDistrict, defaultVillage, onRef
 
   const [summaryClaim, setSummaryClaim] = useState<ClaimWithCountdown | null>(null);
   const [copied, setCopied] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const id = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, []);
+
+  function formatLiveCountdown(deadlineIso: string) {
+    const diff = Math.max(0, new Date(deadlineIso).getTime() - nowMs);
+    const hrs = Math.floor(diff / 3600000);
+    const mins = Math.floor((diff % 3600000) / 60000);
+    const secs = Math.floor((diff % 60000) / 1000);
+    return `${String(hrs).padStart(2, '0')}h ${String(mins).padStart(2, '0')}m ${String(secs).padStart(2, '0')}s`;
+  }
 
   async function handleGetAdvice(e: React.FormEvent) {
     e.preventDefault();
@@ -437,9 +451,13 @@ export function KisanKavachView({ claims, defaultDistrict, defaultVillage, onRef
                     72h Window Expired
                   </span>
                 ) : (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-slate-950/80 px-3 py-1 text-xs font-bold">
+                  <span
+                    className={`inline-flex items-center gap-1.5 rounded-full bg-slate-950/80 px-3 py-1 text-xs font-bold tabular-nums ${
+                      claim.urgency_tier === 'critical' ? 'animate-pulse-ring text-rose-300' : ''
+                    }`}
+                  >
                     <Clock className="h-3.5 w-3.5" />
-                    {claim.hours_remaining}h {claim.minutes_remaining}m left
+                    {formatLiveCountdown(claim.deadline_iso)} left
                   </span>
                 )}
               </div>
