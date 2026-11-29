@@ -99,6 +99,44 @@ export function RecoveryView({ cases, onRefresh }: Props) {
                 Note: The plant illustration is a visual metaphor; recovery status reflects logged farmer &amp; expert observations.
               </p>
             </div>
+
+            {/* Before vs Follow-Up Photo Comparison */}
+            <div className="rounded-2xl border border-[#22c55e]/20 bg-[#062c1e]/70 p-4 space-y-2.5">
+              <p className="text-xs font-semibold text-[#f8f6f0]">Before / Follow-Up Photo Comparison</p>
+              <div className="grid grid-cols-2 gap-2 text-[11px]">
+                <div className="rounded-xl border border-[#22c55e]/20 bg-[#031811] p-2 text-center">
+                  {activeCase.photos[0] ? (
+                    <img
+                      src={activeCase.photos[0]}
+                      alt="Initial reported crop"
+                      className="h-24 w-full rounded-lg object-cover"
+                    />
+                  ) : (
+                    <div className="flex h-24 items-center justify-center text-[#e7e0d0]/50">
+                      No initial photo
+                    </div>
+                  )}
+                  <span className="mt-1 block text-[#e7e0d0]/75">Day 0 (Reported)</span>
+                </div>
+                <div className="rounded-xl border border-[#22c55e]/20 bg-[#031811] p-2 text-center">
+                  {(() => {
+                    const latestPhoto = [...followups].reverse().find((f) => Boolean(f.photo_data))?.photo_data;
+                    return latestPhoto ? (
+                      <img
+                        src={latestPhoto}
+                        alt="Latest follow-up crop"
+                        className="h-24 w-full rounded-lg object-cover"
+                      />
+                    ) : (
+                      <div className="flex h-24 items-center justify-center text-[#e7e0d0]/50">
+                        No follow-up photo
+                      </div>
+                    );
+                  })()}
+                  <span className="mt-1 block text-[#a3e635]">Latest Follow-Up</span>
+                </div>
+              </div>
+            </div>
           </div>
 
           <div className="lg:col-span-2 space-y-4">

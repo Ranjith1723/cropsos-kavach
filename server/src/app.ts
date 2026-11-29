@@ -19,22 +19,33 @@ import {
 } from './analytics/engine.js';
 import type { AuditLog, CaseFollowup, CropCase, Expert, PmfbyClaim, User } from './types.js';
 
-interface RawCropCaseRow extends Omit<CropCase, 'symptoms'> {
+interface RawCropCaseRow extends Omit<CropCase, 'symptoms' | 'photos'> {
   symptoms_json: string;
+  photos_json?: string;
 }
 
 function parseCaseRow(row: RawCropCaseRow): CropCase {
   let symptoms: string[] = [];
+  let photos: string[] = [];
   try {
     symptoms = JSON.parse(row.symptoms_json);
   } catch {
     symptoms = [];
   }
-  const { symptoms_json: _ignore, ...rest } = row;
+  try {
+    photos = row.photos_json ? JSON.parse(row.photos_json) : [];
+  } catch {
+    photos = [];
+  }
+  if (photos.length === 0 && row.photo_data) {
+    photos = [row.photo_data];
+  }
+  const { symptoms_json: _ignore, photos_json: _ignorePhotos, ...rest } = row;
   return {
     ...rest,
     case_code: rest.case_code || `CSOS-${String(rest.id).padStart(4, '0')}`,
     symptoms,
+    photos,
   };
 }
 
@@ -87,10 +98,13 @@ const diagnoseSchema = z.object({
 
 const createCaseSchema = z.object({
   farmer_name: z.string().min(1).max(80),
+  contact_phone: z.string().max(20).default(''),
   district: z.string().min(1).max(60),
   village: z.string().min(1).max(60),
   pincode: z.string().min(4).max(10),
-  soil_type: z.enum(['black_cotton', 'alluvial', 'red_loamy', 'coastal_saline', 'sandy_loam']).default('alluvial'),
+  soil_type: z
+    .enum(['black_cotton', 'alluvial', 'red_loamy', 'coastal_saline', 'sandy_loam'])
+    .default('alluvial'),
   crop_name: z.string().min(1).max(60),
   crop_variety: z.string().max(60).default(''),
   growth_stage: z.string().min(1).max(60),
@@ -101,8 +115,14 @@ const createCaseSchema = z.object({
   symptoms: z.array(z.string()).default([]),
   description: z.string().max(1000).default(''),
   photo_data: z.string().max(4_000_000).default(''),
+  photos: z.array(z.string().max(4_000_000)).max(5).default([]),
   selected_treatment_id: z.string().default(''),
   selected_treatment_name: z.string().default(''),
+});
+
+const emergencyReportSchema = createCaseSchema.extend({
+  contact_phone: z.string().min(6).max(20),
+  consent_given: z.literal(true),
 });
 
 const outcomeSchema = z.object({
@@ -130,7 +150,9 @@ const stormAdviceSchema = z.object({
   crop_name: z.string().min(1),
   growth_stage: z.string().min(1),
   calamity_type: z.enum(['cyclone', 'heavy_rain', 'hailstorm', 'waterlogging']),
-  soil_type: z.enum(['black_cotton', 'alluvial', 'red_loamy', 'coastal_saline', 'sandy_loam']).default('alluvial'),
+  soil_type: z
+    .enum(['black_cotton', 'alluvial', 'red_loamy', 'coastal_saline', 'sandy_loam'])
+    .default('alluvial'),
 });
 
 const createClaimSchema = z.object({
@@ -150,12 +172,103 @@ const createClaimSchema = z.object({
   notes: z.string().max(1000).default(''),
 });
 
+function insertCaseRecord(
+  db: DatabaseSync,
+  userId: number,
+  isDemoFlag: number,
+  d: z.infer<typeof createCaseSchema>,
+  actorRole: string
+) {
+  const allRows = db
+    .prepare('SELECT * FROM crop_cases WHERE is_demo = ?')
+    .all(isDemoFlag) as unknown as RawCropCaseRow[];
+  const historicalCases = allRows.map(parseCaseRow);
+  const primaryPhoto = d.photos[0] || d.photo_data || '';
+  const photoList = d.photos.length > 0 ? d.photos : primaryPhoto ? [primaryPhoto] : [];
+
+  const diagnoses = diagnoseCropProblem(
+    {
+      crop_name: d.crop_name,
+      district: d.district,
+      weather_condition: d.weather_condition,
+      symptoms: d.symptoms,
+      description: d.description,
+      photo_data: primaryPhoto,
+      is_spreading: d.is_spreading,
+      affected_area_acres: d.affected_area_acres,
+    },
+    historicalCases
+  );
+
+  const top = diagnoses[0];
+  const chosenTreatment =
+    top.treatments.find((t) => t.id === d.selected_treatment_id) ?? top.treatments[0];
+
+  const result = db
+    .prepare(
+      `INSERT INTO crop_cases (
+        user_id, farmer_name, contact_phone, district, village, pincode, soil_type, crop_name, crop_variety,
+        growth_stage, weather_condition, symptom_onset_date, affected_area_acres, is_spreading,
+        symptoms_json, description, photo_data, photos_json,
+        predicted_problem_id, predicted_problem_name, confidence_score, severity_level, severity_reason,
+        selected_treatment_id, selected_treatment_name, is_demo
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+    .run(
+      userId,
+      d.farmer_name,
+      d.contact_phone,
+      d.district,
+      d.village,
+      d.pincode,
+      d.soil_type,
+      d.crop_name,
+      d.crop_variety,
+      d.growth_stage,
+      d.weather_condition,
+      d.symptom_onset_date,
+      d.affected_area_acres,
+      d.is_spreading ? 1 : 0,
+      JSON.stringify(d.symptoms),
+      d.description,
+      primaryPhoto,
+      JSON.stringify(photoList),
+      top.problem_id,
+      top.problem_name,
+      top.confidence_score,
+      top.severity,
+      top.severity_reason,
+      d.selected_treatment_id || chosenTreatment?.id || '',
+      d.selected_treatment_name || chosenTreatment?.name || '',
+      isDemoFlag
+    );
+
+  const insertedId = Number(result.lastInsertRowid);
+  const prefix = isDemoFlag ? 'DEMO' : 'CSOS';
+  const caseCode = `${prefix}-${new Date().getFullYear()}-${String(insertedId).padStart(4, '0')}`;
+  db.prepare('UPDATE crop_cases SET case_code = ? WHERE id = ?').run(caseCode, insertedId);
+
+  writeAuditLog(
+    db,
+    userId,
+    actorRole,
+    'CASE_CREATED',
+    'crop_case',
+    insertedId,
+    `Created ${caseCode} for ${d.crop_name} (${top.problem_name})`
+  );
+
+  const created = db
+    .prepare('SELECT * FROM crop_cases WHERE id = ?')
+    .get(insertedId) as unknown as RawCropCaseRow;
+  return { crop_case: parseCaseRow(created), diagnosis: top };
+}
+
 export function createApp(db: DatabaseSync) {
   const app = express();
   app.use(cors());
-  app.use(express.json({ limit: '6mb' }));
+  app.use(express.json({ limit: '10mb' }));
 
-  // Security headers
   app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'SAMEORIGIN');
@@ -185,8 +298,8 @@ export function createApp(db: DatabaseSync) {
     }
     const result = db
       .prepare(
-        `INSERT INTO users (name, email, password_hash, role, district, village, preferred_language, consent_given)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO users (name, email, password_hash, role, district, village, preferred_language, consent_given, is_demo)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)`
       )
       .run(
         name,
@@ -202,7 +315,7 @@ export function createApp(db: DatabaseSync) {
     const user = db
       .prepare('SELECT * FROM users WHERE id = ?')
       .get(Number(result.lastInsertRowid)) as unknown as User;
-    res.status(201).json({ token: signToken(user.id, user.role), user: toPublicUser(user) });
+    res.status(201).json({ token: signToken(user.id, user.role, false), user: toPublicUser(user) });
   });
 
   app.post('/api/auth/login', (req, res) => {
@@ -218,18 +331,21 @@ export function createApp(db: DatabaseSync) {
       res.status(401).json({ error: 'Invalid email or password' });
       return;
     }
-    res.json({ token: signToken(user.id, user.role), user: toPublicUser(user) });
+    res.json({
+      token: signToken(user.id, user.role, Boolean(user.is_demo)),
+      user: toPublicUser(user),
+    });
   });
 
   app.post('/api/auth/demo', (_req, res) => {
     const user = db
-      .prepare('SELECT * FROM users WHERE email = ?')
+      .prepare('SELECT * FROM users WHERE email = ? AND is_demo = 1')
       .get('demo@cropsos.in') as unknown as User | undefined;
     if (!user) {
       res.status(404).json({ error: 'Demo account not seeded' });
       return;
     }
-    res.json({ token: signToken(user.id, user.role), user: toPublicUser(user) });
+    res.json({ token: signToken(user.id, user.role, true), user: toPublicUser(user) });
   });
 
   app.get('/api/auth/me', requireAuth, (req: AuthedRequest, res) => {
@@ -262,23 +378,96 @@ export function createApp(db: DatabaseSync) {
     res.json({ user: toPublicUser(updated) });
   });
 
-  // --- CropSOS Diagnosis & Cases ---
+  // --- Guest Emergency Reporting (No Forced Account Creation) ---
+  app.post('/api/emergency/diagnose', (req, res) => {
+    const parsed = diagnoseSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Validation failed', details: parsed.error.flatten() });
+      return;
+    }
+    const allRows = db
+      .prepare('SELECT * FROM crop_cases WHERE is_demo = 0')
+      .all() as unknown as RawCropCaseRow[];
+    const diagnoses = diagnoseCropProblem(parsed.data, allRows.map(parseCaseRow));
+    res.json({ diagnoses });
+  });
+
+  app.post('/api/emergency/report', (req, res) => {
+    const parsed = emergencyReportSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Validation failed', details: parsed.error.flatten() });
+      return;
+    }
+    const d = parsed.data;
+    const guestEmail = `emergency_${d.contact_phone.replace(/\D/g, '') || Date.now()}@guest.cropsos.in`;
+    let guestUser = db
+      .prepare('SELECT * FROM users WHERE email = ?')
+      .get(guestEmail) as unknown as User | undefined;
+    if (!guestUser) {
+      const uRes = db
+        .prepare(
+          `INSERT INTO users (name, email, password_hash, role, district, village, preferred_language, consent_given, is_demo)
+           VALUES (?, ?, ?, 'farmer', ?, ?, 'te', 1, 0)`
+        )
+        .run(d.farmer_name, guestEmail, hashPassword(`emg-${Date.now()}`), d.district, d.village);
+      guestUser = db
+        .prepare('SELECT * FROM users WHERE id = ?')
+        .get(Number(uRes.lastInsertRowid)) as unknown as User;
+    }
+
+    const created = insertCaseRecord(db, guestUser.id, 0, d, 'farmer');
+    const trackingToken = signToken(guestUser.id, 'farmer', false);
+    res.status(201).json({
+      ...created,
+      tracking_token: trackingToken,
+      user: toPublicUser(guestUser),
+    });
+  });
+
+  app.get('/api/emergency/track', (req, res) => {
+    const caseCode = typeof req.query.case_code === 'string' ? req.query.case_code.trim() : '';
+    const phone = typeof req.query.phone === 'string' ? req.query.phone.trim() : '';
+    if (!caseCode || !phone) {
+      res.status(400).json({ error: 'case_code and phone are required' });
+      return;
+    }
+    const row = db
+      .prepare(
+        'SELECT * FROM crop_cases WHERE UPPER(case_code) = UPPER(?) AND contact_phone = ? AND is_demo = 0'
+      )
+      .get(caseCode, phone) as unknown as RawCropCaseRow | undefined;
+    if (!row) {
+      res.status(404).json({ error: 'No matching emergency report found' });
+      return;
+    }
+    res.json({ crop_case: parseCaseRow(row) });
+  });
+
+  // --- CropSOS Authenticated Diagnosis & Cases (Demo & Real Data Strictly Isolated) ---
   app.post('/api/cases/diagnose', requireAuth, (req: AuthedRequest, res) => {
     const parsed = diagnoseSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'Validation failed', details: parsed.error.flatten() });
       return;
     }
-    const allRows = db.prepare('SELECT * FROM crop_cases').all() as unknown as RawCropCaseRow[];
-    const historicalCases = allRows.map(parseCaseRow);
-    const diagnoses = diagnoseCropProblem(parsed.data, historicalCases);
+    const isDemoFlag = req.isDemo ? 1 : 0;
+    const allRows = db
+      .prepare('SELECT * FROM crop_cases WHERE is_demo = ?')
+      .all(isDemoFlag) as unknown as RawCropCaseRow[];
+    const diagnoses = diagnoseCropProblem(parsed.data, allRows.map(parseCaseRow));
     res.json({ diagnoses });
   });
 
-  app.get('/api/cases', requireAuth, (_req: AuthedRequest, res) => {
-    const rows = db
-      .prepare('SELECT * FROM crop_cases ORDER BY id DESC')
-      .all() as unknown as RawCropCaseRow[];
+  app.get('/api/cases', requireAuth, (req: AuthedRequest, res) => {
+    const isDemoFlag = req.isDemo ? 1 : 0;
+    const rows =
+      req.userRole === 'expert' || req.userRole === 'admin' || req.isDemo
+        ? (db
+            .prepare('SELECT * FROM crop_cases WHERE is_demo = ? ORDER BY id DESC')
+            .all(isDemoFlag) as unknown as RawCropCaseRow[])
+        : (db
+            .prepare('SELECT * FROM crop_cases WHERE is_demo = 0 AND user_id = ? ORDER BY id DESC')
+            .all(req.userId!) as unknown as RawCropCaseRow[]);
     res.json({ cases: rows.map(parseCaseRow) });
   });
 
@@ -288,88 +477,23 @@ export function createApp(db: DatabaseSync) {
       res.status(400).json({ error: 'Validation failed', details: parsed.error.flatten() });
       return;
     }
-    const d = parsed.data;
-    const allRows = db.prepare('SELECT * FROM crop_cases').all() as unknown as RawCropCaseRow[];
-    const historicalCases = allRows.map(parseCaseRow);
-    const diagnoses = diagnoseCropProblem(
-      {
-        crop_name: d.crop_name,
-        district: d.district,
-        weather_condition: d.weather_condition,
-        symptoms: d.symptoms,
-        description: d.description,
-        photo_data: d.photo_data,
-        is_spreading: d.is_spreading,
-        affected_area_acres: d.affected_area_acres,
-      },
-      historicalCases
-    );
-
-    const top = diagnoses[0];
-    const chosenTreatment =
-      top.treatments.find((t) => t.id === d.selected_treatment_id) ?? top.treatments[0];
-
-    const result = db
-      .prepare(
-        `INSERT INTO crop_cases (
-          user_id, farmer_name, district, village, pincode, soil_type, crop_name, crop_variety,
-          growth_stage, weather_condition, symptom_onset_date, affected_area_acres, is_spreading,
-          symptoms_json, description, photo_data,
-          predicted_problem_id, predicted_problem_name, confidence_score, severity_level, severity_reason,
-          selected_treatment_id, selected_treatment_name
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      )
-      .run(
-        req.userId!,
-        d.farmer_name,
-        d.district,
-        d.village,
-        d.pincode,
-        d.soil_type,
-        d.crop_name,
-        d.crop_variety,
-        d.growth_stage,
-        d.weather_condition,
-        d.symptom_onset_date,
-        d.affected_area_acres,
-        d.is_spreading ? 1 : 0,
-        JSON.stringify(d.symptoms),
-        d.description,
-        d.photo_data,
-        top.problem_id,
-        top.problem_name,
-        top.confidence_score,
-        top.severity,
-        top.severity_reason,
-        d.selected_treatment_id || chosenTreatment?.id || '',
-        d.selected_treatment_name || chosenTreatment?.name || ''
-      );
-
-    const insertedId = Number(result.lastInsertRowid);
-    const caseCode = `CSOS-${new Date().getFullYear()}-${String(insertedId).padStart(4, '0')}`;
-    db.prepare('UPDATE crop_cases SET case_code = ? WHERE id = ?').run(caseCode, insertedId);
-
-    writeAuditLog(
+    const isDemoFlag = req.isDemo ? 1 : 0;
+    const created = insertCaseRecord(
       db,
       req.userId!,
-      req.userRole || 'volunteer',
-      'CASE_CREATED',
-      'crop_case',
-      insertedId,
-      `Created ${caseCode} for ${d.crop_name} (${top.problem_name})`
+      isDemoFlag,
+      parsed.data,
+      req.userRole || 'volunteer'
     );
-
-    const created = db
-      .prepare('SELECT * FROM crop_cases WHERE id = ?')
-      .get(insertedId) as unknown as RawCropCaseRow;
-    res.status(201).json({ crop_case: parseCaseRow(created), diagnosis: top });
+    res.status(201).json(created);
   });
 
   app.patch('/api/cases/:id/outcome', requireAuth, (req: AuthedRequest, res) => {
     const id = Number(req.params.id);
-    const existing = db.prepare('SELECT * FROM crop_cases WHERE id = ?').get(id) as unknown as
-      | RawCropCaseRow
-      | undefined;
+    const isDemoFlag = req.isDemo ? 1 : 0;
+    const existing = db
+      .prepare('SELECT * FROM crop_cases WHERE id = ? AND is_demo = ?')
+      .get(id, isDemoFlag) as unknown as RawCropCaseRow | undefined;
     if (!existing) {
       res.status(404).json({ error: 'Case not found' });
       return;
@@ -401,21 +525,20 @@ export function createApp(db: DatabaseSync) {
 
   app.patch('/api/cases/:id/escalate', requireAuth, (req: AuthedRequest, res) => {
     const id = Number(req.params.id);
+    const isDemoFlag = req.isDemo ? 1 : 0;
     const parsed = escalateSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'Invalid expert_id' });
       return;
     }
-    const expert = db
-      .prepare('SELECT id FROM experts WHERE id = ?')
-      .get(parsed.data.expert_id);
+    const expert = db.prepare('SELECT id FROM experts WHERE id = ?').get(parsed.data.expert_id);
     if (!expert) {
       res.status(404).json({ error: 'Expert not found' });
       return;
     }
     const resUpd = db
-      .prepare('UPDATE crop_cases SET escalated_expert_id = ? WHERE id = ?')
-      .run(parsed.data.expert_id, id);
+      .prepare('UPDATE crop_cases SET escalated_expert_id = ? WHERE id = ? AND is_demo = ?')
+      .run(parsed.data.expert_id, id, isDemoFlag);
     if (resUpd.changes === 0) {
       res.status(404).json({ error: 'Case not found' });
       return;
@@ -435,9 +558,9 @@ export function createApp(db: DatabaseSync) {
     res.json({ crop_case: parseCaseRow(updated) });
   });
 
-  // --- Expert Portal Review & Diagnosis Correction ---
   app.patch('/api/cases/:id/expert-review', requireAuth, (req: AuthedRequest, res) => {
     const id = Number(req.params.id);
+    const isDemoFlag = req.isDemo ? 1 : 0;
     const parsed = expertReviewSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'Validation failed', details: parsed.error.flatten() });
@@ -447,9 +570,9 @@ export function createApp(db: DatabaseSync) {
       .prepare(
         `UPDATE crop_cases
          SET expert_verified = 1, expert_corrected_problem = ?, expert_notes = ?
-         WHERE id = ?`
+         WHERE id = ? AND is_demo = ?`
       )
-      .run(parsed.data.corrected_problem, parsed.data.expert_notes, id);
+      .run(parsed.data.corrected_problem, parsed.data.expert_notes, id, isDemoFlag);
     if (resUpd.changes === 0) {
       res.status(404).json({ error: 'Case not found' });
       return;
@@ -469,9 +592,17 @@ export function createApp(db: DatabaseSync) {
     res.json({ crop_case: parseCaseRow(updated) });
   });
 
-  // --- Recovery Follow-Ups (Day 3 / Day 7 / Day 14) ---
-  app.get('/api/cases/:id/followups', requireAuth, (req, res) => {
+  // --- Recovery Follow-Ups ---
+  app.get('/api/cases/:id/followups', requireAuth, (req: AuthedRequest, res) => {
     const caseId = Number(req.params.id);
+    const isDemoFlag = req.isDemo ? 1 : 0;
+    const parent = db
+      .prepare('SELECT id FROM crop_cases WHERE id = ? AND is_demo = ?')
+      .get(caseId, isDemoFlag);
+    if (!parent) {
+      res.status(404).json({ error: 'Case not found' });
+      return;
+    }
     const followups = db
       .prepare('SELECT * FROM case_followups WHERE case_id = ? ORDER BY followup_day ASC, id ASC')
       .all(caseId) as unknown as CaseFollowup[];
@@ -480,7 +611,10 @@ export function createApp(db: DatabaseSync) {
 
   app.post('/api/cases/:id/followups', requireAuth, (req: AuthedRequest, res) => {
     const caseId = Number(req.params.id);
-    const existing = db.prepare('SELECT id FROM crop_cases WHERE id = ?').get(caseId);
+    const isDemoFlag = req.isDemo ? 1 : 0;
+    const existing = db
+      .prepare('SELECT id FROM crop_cases WHERE id = ? AND is_demo = ?')
+      .get(caseId, isDemoFlag);
     if (!existing) {
       res.status(404).json({ error: 'Case not found' });
       return;
@@ -525,9 +659,10 @@ export function createApp(db: DatabaseSync) {
   });
 
   app.get('/api/claims', requireAuth, (req: AuthedRequest, res) => {
+    const isDemoFlag = req.isDemo ? 1 : 0;
     const rows = db
-      .prepare('SELECT * FROM pmfby_claims WHERE user_id = ? ORDER BY id DESC')
-      .all(req.userId!) as unknown as PmfbyClaim[];
+      .prepare('SELECT * FROM pmfby_claims WHERE user_id = ? AND is_demo = ? ORDER BY id DESC')
+      .all(req.userId!, isDemoFlag) as unknown as PmfbyClaim[];
     res.json({ claims: computeClaimCountdowns(rows) });
   });
 
@@ -538,13 +673,14 @@ export function createApp(db: DatabaseSync) {
       return;
     }
     const d = parsed.data;
+    const isDemoFlag = req.isDemo ? 1 : 0;
     const result = db
       .prepare(
         `INSERT INTO pmfby_claims (
           user_id, farmer_name, district, village, pincode, crop_name,
           calamity_type, calamity_timestamp, survey_number, policy_number,
-          affected_acres, estimated_loss_pct, before_photo, after_photo, notes
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          affected_acres, estimated_loss_pct, before_photo, after_photo, notes, is_demo
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         req.userId!,
@@ -561,7 +697,8 @@ export function createApp(db: DatabaseSync) {
         d.estimated_loss_pct,
         d.before_photo,
         d.after_photo,
-        d.notes
+        d.notes,
+        isDemoFlag
       );
 
     const created = db
@@ -572,9 +709,10 @@ export function createApp(db: DatabaseSync) {
 
   app.post('/api/claims/:id/submit', requireAuth, (req: AuthedRequest, res) => {
     const id = Number(req.params.id);
+    const isDemoFlag = req.isDemo ? 1 : 0;
     const existing = db
-      .prepare('SELECT * FROM pmfby_claims WHERE id = ? AND user_id = ?')
-      .get(id, req.userId!) as unknown as PmfbyClaim | undefined;
+      .prepare('SELECT * FROM pmfby_claims WHERE id = ? AND user_id = ? AND is_demo = ?')
+      .get(id, req.userId!, isDemoFlag) as unknown as PmfbyClaim | undefined;
     if (!existing) {
       res.status(404).json({ error: 'Claim not found' });
       return;
@@ -601,9 +739,10 @@ export function createApp(db: DatabaseSync) {
 
   app.delete('/api/claims/:id', requireAuth, (req: AuthedRequest, res) => {
     const id = Number(req.params.id);
+    const isDemoFlag = req.isDemo ? 1 : 0;
     const result = db
-      .prepare('DELETE FROM pmfby_claims WHERE id = ? AND user_id = ?')
-      .run(id, req.userId!);
+      .prepare('DELETE FROM pmfby_claims WHERE id = ? AND user_id = ? AND is_demo = ?')
+      .run(id, req.userId!, isDemoFlag);
     if (result.changes === 0) {
       res.status(404).json({ error: 'Claim not found' });
       return;
@@ -612,7 +751,7 @@ export function createApp(db: DatabaseSync) {
   });
 
   // --- Experts & Audit Logs ---
-  app.get('/api/experts', requireAuth, (req, res) => {
+  app.get('/api/experts', requireAuth, (req: AuthedRequest, res) => {
     const district = typeof req.query.district === 'string' ? req.query.district.trim() : '';
     const experts = district
       ? (db
@@ -629,13 +768,22 @@ export function createApp(db: DatabaseSync) {
     res.json({ logs });
   });
 
-  // --- Unified Analytics Dashboard ---
+  // --- Unified Analytics Dashboard (Demo vs Real Strictly Isolated) ---
   app.get('/api/analytics/dashboard', requireAuth, (req: AuthedRequest, res) => {
-    const allRows = db.prepare('SELECT * FROM crop_cases').all() as unknown as RawCropCaseRow[];
+    const isDemoFlag = req.isDemo ? 1 : 0;
+    const allRows = db
+      .prepare('SELECT * FROM crop_cases WHERE is_demo = ?')
+      .all(isDemoFlag) as unknown as RawCropCaseRow[];
     const allCases = allRows.map(parseCaseRow);
+
+    const visibleCases =
+      req.userRole === 'expert' || req.userRole === 'admin' || req.isDemo
+        ? allCases
+        : allCases.filter((c) => c.user_id === req.userId!);
+
     const claims = db
-      .prepare('SELECT * FROM pmfby_claims WHERE user_id = ?')
-      .all(req.userId!) as unknown as PmfbyClaim[];
+      .prepare('SELECT * FROM pmfby_claims WHERE user_id = ? AND is_demo = ?')
+      .all(req.userId!, isDemoFlag) as unknown as PmfbyClaim[];
 
     const claimsWithCountdown = computeClaimCountdowns(claims);
     const urgentClaimsCount = claimsWithCountdown.filter(
@@ -644,42 +792,73 @@ export function createApp(db: DatabaseSync) {
 
     const outbreaks = detectOutbreaks(allCases);
 
-    const resolvedCases = allCases.filter((c) => c.outcome_status !== 'pending');
+    const resolvedCases = visibleCases.filter((c) => c.outcome_status !== 'pending');
+    const pendingFollowups = visibleCases.filter((c) => c.outcome_status === 'pending').length;
+    const needsExpertReview = visibleCases.filter((c) => c.expert_verified === 0).length;
+
     let recScore = 0;
     for (const c of resolvedCases) {
       if (c.outcome_status === 'recovered') recScore += 1;
       else if (c.outcome_status === 'partial') recScore += 0.5;
     }
     const recoveryRate =
-      resolvedCases.length > 0 ? Math.round((recScore / resolvedCases.length) * 100) : 0;
+      resolvedCases.length >= 5 ? Math.round((recScore / resolvedCases.length) * 100) : null;
 
-    const treatmentStats = new Map<string, { name: string; total: number; score: number }>();
-    for (const c of resolvedCases) {
+    const treatmentStats = new Map<
+      string,
+      { name: string; total: number; recovered: number; failed: number; pending: number; score: number }
+    >();
+    for (const c of visibleCases) {
       if (!c.selected_treatment_id) continue;
       const entry = treatmentStats.get(c.selected_treatment_id) ?? {
         name: c.selected_treatment_name,
         total: 0,
+        recovered: 0,
+        failed: 0,
+        pending: 0,
         score: 0,
       };
       entry.total += 1;
-      if (c.outcome_status === 'recovered') entry.score += 1;
-      else if (c.outcome_status === 'partial') entry.score += 0.5;
+      if (c.outcome_status === 'recovered') {
+        entry.recovered += 1;
+        entry.score += 1;
+      } else if (c.outcome_status === 'partial') {
+        entry.score += 0.5;
+      } else if (c.outcome_status === 'failed') {
+        entry.failed += 1;
+      } else {
+        entry.pending += 1;
+      }
       treatmentStats.set(c.selected_treatment_id, entry);
     }
 
-    const treatmentLeaderboard = Array.from(treatmentStats.entries())
-      .map(([id, v]) => ({
+    const treatmentLeaderboard = Array.from(treatmentStats.entries()).map(([id, v]) => {
+      const resolvedCount = v.total - v.pending;
+      return {
         treatment_id: id,
         treatment_name: v.name,
-        sample_size: v.total,
-        success_rate: Math.round((v.score / v.total) * 100),
-      }))
-      .sort((a, b) => b.success_rate - a.success_rate);
+        recorded_cases: v.total,
+        successful_outcomes: v.recovered,
+        unsuccessful_outcomes: v.failed,
+        missing_followups: v.pending,
+        sample_size: resolvedCount,
+        validation_status:
+          resolvedCount >= 20
+            ? 'validated_field_data'
+            : resolvedCount >= 5
+              ? 'preliminary_field_data'
+              : 'insufficient_sample',
+        success_rate: resolvedCount >= 5 ? Math.round((v.score / resolvedCount) * 100) : null,
+      };
+    });
 
     res.json({
+      is_demo: Boolean(req.isDemo),
       summary: {
-        total_cases: allCases.length,
+        total_cases: visibleCases.length,
         validated_outcomes: resolvedCases.length,
+        pending_followups: pendingFollowups,
+        needs_expert_review: needsExpertReview,
         recovery_rate: recoveryRate,
         active_outbreaks: outbreaks.length,
         total_claims: claimsWithCountdown.length,

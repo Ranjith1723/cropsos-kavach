@@ -8,13 +8,14 @@ import {
   Sprout,
   AlertTriangle,
   Clock,
-  CheckCircle2,
   Sparkles,
   CalendarClock,
   ShieldCheck,
   Wifi,
   WifiOff,
   RefreshCw,
+  Menu,
+  X,
 } from 'lucide-react';
 import {
   api,
@@ -24,7 +25,7 @@ import {
   setStoredToken,
 } from './api';
 import { LANG_LABELS, UI_TEXT } from './i18n';
-import { FieldBoundaryAnimation, OutbreakPulse, PageTransition } from './components/LivingFields';
+import { LivingFieldScanner, OutbreakPulse, PageTransition } from './components/LivingFields';
 import type {
   ClaimWithCountdown,
   CropCase,
@@ -46,6 +47,8 @@ export function App() {
   const [lang, setLang] = useState<LangCode>('en');
   const [checking, setChecking] = useState(true);
   const [tab, setTab] = useState<Tab>('overview');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [cropFilter, setCropFilter] = useState('ALL');
   const [isOnline, setIsOnline] = useState(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
@@ -128,6 +131,7 @@ export function App() {
     setStoredToken(null);
     setUser(null);
     setDashboard(null);
+    setMobileMenuOpen(false);
   }
 
   async function handleChangeLang(next: LangCode) {
@@ -154,60 +158,65 @@ export function App() {
   }
 
   const t = UI_TEXT[lang];
+  const navItems = [
+    { id: 'overview', label: t.tabOverview, icon: LayoutDashboard },
+    { id: 'cropsos', label: t.tabReport, icon: Stethoscope },
+    { id: 'kavach', label: t.tabKavach, icon: ShieldAlert },
+    { id: 'recovery', label: t.tabRecovery, icon: CalendarClock },
+    { id: 'experts', label: t.tabExperts, icon: PhoneCall },
+    { id: 'expertPortal', label: t.tabExpertPortal, icon: ShieldCheck },
+  ] as const;
+
+  const filteredCases =
+    cropFilter === 'ALL' ? cases : cases.filter((c) => c.crop_name === cropFilter);
+  const availableCrops = Array.from(new Set(cases.map((c) => c.crop_name)));
 
   return (
-    <div className="min-h-screen bg-[#031811] text-[#f8f6f0]">
-      <header className="sticky top-0 z-30 border-b border-[#22c55e]/20 bg-[#031811]/90 backdrop-blur">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#22c55e]/20 text-[#a3e635] border border-[#22c55e]/40">
+    <div className="min-h-screen overflow-x-hidden bg-[#031811] text-[#f8f6f0]">
+      {/* Sticky Top Header */}
+      <header className="sticky top-0 z-40 border-b border-[#22c55e]/20 bg-[#031811]/95 backdrop-blur">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#22c55e]/20 text-[#a3e635] border border-[#22c55e]/40">
               <Sprout className="h-5 w-5" />
             </div>
-            <div>
-              <span className="text-base font-bold text-[#f8f6f0]">CropSOS Kavach</span>
-              <span className="hidden sm:inline-block ml-2 rounded-full bg-[#062c1e] px-2 py-0.5 text-[11px] text-[#e7e0d0]/80">
+            <div className="min-w-0">
+              <span className="text-base font-bold text-[#f8f6f0] truncate block">
+                CropSOS Kavach
+              </span>
+              <span className="hidden sm:block text-[11px] text-[#e7e0d0]/70 truncate">
                 {user.village}, {user.district}
               </span>
             </div>
           </div>
 
-          <nav className="flex flex-wrap items-center gap-1 rounded-xl border border-[#22c55e]/20 bg-[#062c1e] p-1">
-            {(
-              [
-                { id: 'overview', label: t.tabOverview, icon: LayoutDashboard },
-                { id: 'cropsos', label: t.tabReport, icon: Stethoscope },
-                { id: 'kavach', label: t.tabKavach, icon: ShieldAlert },
-                { id: 'recovery', label: t.tabRecovery, icon: CalendarClock },
-                { id: 'experts', label: t.tabExperts, icon: PhoneCall },
-                { id: 'expertPortal', label: t.tabExpertPortal, icon: ShieldCheck },
-              ] as const
-            ).map((item) => {
+          {/* Desktop Navigation */}
+          <nav className="hidden md:flex items-center gap-1 rounded-xl border border-[#22c55e]/20 bg-[#062c1e] p-1">
+            {navItems.map((item) => {
               const Icon = item.icon;
               return (
                 <button
                   key={item.id}
                   onClick={() => setTab(item.id)}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition cursor-pointer ${
+                  className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition cursor-pointer ${
                     tab === item.id
                       ? 'bg-[#22c55e] text-[#031811] font-bold shadow'
                       : 'text-[#e7e0d0] hover:text-white'
                   }`}
                 >
                   <Icon className="h-3.5 w-3.5" />
-                  <span className="hidden lg:inline">{item.label}</span>
+                  <span>{item.label}</span>
                 </button>
               );
             })}
           </nav>
 
-          <div className="flex items-center gap-2">
+          {/* Right Controls + Mobile Hamburger */}
+          <div className="flex items-center gap-2 shrink-0">
             <span
               className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium ${
-                isOnline
-                  ? 'bg-[#22c55e]/15 text-[#a3e635]'
-                  : 'bg-[#fb7185]/20 text-[#fb7185]'
+                isOnline ? 'bg-[#22c55e]/15 text-[#a3e635]' : 'bg-[#fb7185]/20 text-[#fb7185]'
               }`}
-              title={isOnline ? 'Online' : 'Offline Mode'}
             >
               {isOnline ? <Wifi className="h-3 w-3" /> : <WifiOff className="h-3 w-3" />}
               <span className="hidden sm:inline">{isOnline ? 'Online' : 'Offline'}</span>
@@ -216,7 +225,7 @@ export function App() {
             <select
               value={lang}
               onChange={(e) => void handleChangeLang(e.target.value as LangCode)}
-              className="rounded-lg border border-[#22c55e]/30 bg-[#062c1e] px-2 py-1 text-xs text-[#f8f6f0]"
+              className="min-h-[36px] rounded-lg border border-[#22c55e]/30 bg-[#062c1e] px-2 py-1 text-xs text-[#f8f6f0]"
               aria-label="Language selector"
             >
               {(['te', 'en', 'hi'] as LangCode[]).map((c) => (
@@ -228,18 +237,76 @@ export function App() {
 
             <button
               onClick={handleLogout}
-              className="rounded-xl border border-[#22c55e]/20 bg-[#062c1e] p-2 text-[#e7e0d0] hover:text-[#fb7185] cursor-pointer"
+              className="hidden md:inline-flex min-h-[36px] items-center justify-center rounded-xl border border-[#22c55e]/20 bg-[#062c1e] p-2 text-[#e7e0d0] hover:text-[#fb7185] cursor-pointer"
               title="Sign out"
             >
               <LogOut className="h-4 w-4" />
             </button>
+
+            <button
+              onClick={() => setMobileMenuOpen((v) => !v)}
+              className="md:hidden inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl border border-[#22c55e]/30 bg-[#062c1e] text-[#a3e635] cursor-pointer"
+              aria-label="Toggle navigation menu"
+            >
+              {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+            </button>
           </div>
         </div>
+
+        {/* Mobile Responsive Drawer */}
+        {mobileMenuOpen && (
+          <div className="md:hidden border-t border-[#22c55e]/20 bg-[#062c1e] px-4 py-3 space-y-1.5">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              return (
+                <button
+                  key={item.id}
+                  onClick={() => {
+                    setTab(item.id);
+                    setMobileMenuOpen(false);
+                  }}
+                  className={`flex min-h-[44px] w-full items-center gap-2.5 rounded-xl px-3.5 py-2 text-sm font-medium cursor-pointer ${
+                    tab === item.id
+                      ? 'bg-[#22c55e] text-[#031811] font-bold'
+                      : 'text-[#e7e0d0] hover:bg-[#031811]/60'
+                  }`}
+                >
+                  <Icon className="h-4 w-4" />
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+            <button
+              onClick={handleLogout}
+              className="flex min-h-[44px] w-full items-center gap-2.5 rounded-xl px-3.5 py-2 text-sm font-medium text-[#fb7185] hover:bg-[#031811]/60 cursor-pointer"
+            >
+              <LogOut className="h-4 w-4" />
+              <span>Sign Out</span>
+            </button>
+          </div>
+        )}
       </header>
+
+      {/* Strict Demo Mode Indicator Banner */}
+      {(user.is_demo === 1 || dashboard?.is_demo) && (
+        <div className="border-b border-amber-500/35 bg-amber-950/60 px-4 py-2 text-xs text-amber-200">
+          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2">
+            <span>
+              <strong>DEMO MODE:</strong> Viewing isolated illustrative demonstration records only. Real farmer data is never mixed or exposed here.
+            </span>
+            <button
+              onClick={handleLogout}
+              className="underline font-semibold text-amber-300 cursor-pointer"
+            >
+              Switch to Real Account
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Offline / Sync Banner */}
       {(!isOnline || queuedCount > 0) && (
-        <div className="border-b border-amber-500/30 bg-amber-950/50 px-4 py-2 text-xs text-amber-200">
+        <div className="border-b border-amber-500/30 bg-amber-950/40 px-4 py-2 text-xs text-amber-200">
           <div className="mx-auto flex max-w-7xl items-center justify-between gap-3">
             <span>
               {!isOnline
@@ -259,54 +326,56 @@ export function App() {
         </div>
       )}
 
-      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
+      {/* Main Container with safe top clearance below sticky header */}
+      <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
         {tab === 'overview' && dashboard && (
           <PageTransition>
-            <div className="space-y-6">
-              {/* Living Fields Hero Banner */}
-              <div className="relative overflow-hidden rounded-3xl border border-[#22c55e]/25 bg-[#062c1e] shadow-2xl">
-                <img
-                  src="/images/hero-farm.jpg"
-                  alt="Village Command Center"
-                  className="absolute inset-0 h-full w-full object-cover opacity-25"
-                />
-                <div className="absolute inset-0 bg-gradient-to-r from-[#031811] via-[#062c1e]/85 to-[#031811]/70" />
-                <FieldBoundaryAnimation className="absolute bottom-0 right-0 w-2/3 opacity-40" />
-                <div className="relative z-10 flex flex-wrap items-center justify-between gap-4 p-6">
-                  <div>
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-[#22c55e]/20 px-3 py-1 text-[11px] font-semibold text-[#a3e635] border border-[#22c55e]/30">
-                      <Sprout className="h-3.5 w-3.5 animate-float-slow" />
-                      {t.brandTag}
-                    </span>
-                    <h1 className="mt-2 text-2xl font-bold text-[#f8f6f0]">
-                      Village Command Center — {user.name}
-                    </h1>
-                    <p className="mt-1 max-w-2xl text-sm text-[#e7e0d0]/80">
-                      REPORT → DIAGNOSE → VERIFY → TREAT → MONITOR → RECOVER
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
+            <div className="space-y-8">
+              {/* Asymmetric Editorial Top Row: Command Summary + Living Fields Scanner */}
+              <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-center">
+                <div className="lg:col-span-5 space-y-4">
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-[#062c1e] px-3 py-1 text-[11px] font-semibold text-[#a3e635] border border-[#22c55e]/30">
+                    <Sprout className="h-3.5 w-3.5" />
+                    {user.is_demo ? 'Demo Workspace' : 'Live Farmer Workspace'}
+                  </span>
+                  <h1 className="text-2xl sm:text-3xl font-extrabold text-[#f8f6f0] leading-tight">
+                    Command Center — {user.name}
+                  </h1>
+                  <p className="text-sm text-[#e7e0d0]/80 leading-relaxed">
+                    Prioritized actions across crop emergencies, expert reviews, Day 3/7/14 follow-ups, and 72-hour PMFBY deadlines.
+                  </p>
+                  <div className="flex flex-wrap gap-3 pt-1">
                     <button
                       onClick={() => setTab('cropsos')}
-                      className="rounded-xl bg-[#22c55e] px-4 py-2 text-xs font-bold text-[#031811] shadow transition hover:-translate-y-0.5 hover:bg-[#a3e635] cursor-pointer"
+                      className="min-h-[44px] rounded-xl bg-[#22c55e] px-4 py-2 text-xs font-bold text-[#031811] shadow transition hover:-translate-y-0.5 hover:bg-[#a3e635] cursor-pointer"
                     >
                       + Report Crop Emergency
                     </button>
                     <button
                       onClick={() => setTab('kavach')}
-                      className="rounded-xl bg-amber-500 px-4 py-2 text-xs font-bold text-[#031811] shadow transition hover:-translate-y-0.5 hover:bg-amber-400 cursor-pointer"
+                      className="min-h-[44px] rounded-xl border border-amber-400/40 bg-amber-500/15 px-4 py-2 text-xs font-bold text-amber-200 transition hover:bg-amber-500/25 cursor-pointer"
                     >
                       + 72h PMFBY Claim
                     </button>
                   </div>
                 </div>
+
+                <div className="lg:col-span-7">
+                  <LivingFieldScanner
+                    onSelectFeature={(id) => {
+                      if (id === 'zone-a') setTab('cropsos');
+                      else if (id === 'zone-b' || id === 'zone-c') setTab('kavach');
+                    }}
+                  />
+                </div>
               </div>
 
-              {/* KPI Cards */}
+              {/* Actionable Decision Strip */}
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <div
+                <button
+                  type="button"
                   onClick={() => setTab('kavach')}
-                  className="cursor-pointer rounded-2xl border border-[#fb7185]/40 bg-[#fb7185]/10 p-4 transition hover:-translate-y-1"
+                  className="text-left cursor-pointer rounded-2xl border border-[#fb7185]/40 bg-[#fb7185]/10 p-4 transition hover:-translate-y-1"
                 >
                   <div className="flex items-center justify-between text-xs text-[#fb7185]">
                     <span>Urgent 72h PMFBY Claims</span>
@@ -318,117 +387,155 @@ export function App() {
                     {dashboard.summary.urgent_72h_claims}
                   </p>
                   <p className="mt-1 text-xs text-[#e7e0d0]/75">
-                    {dashboard.summary.submitted_claims} submitted
+                    {dashboard.summary.submitted_claims} marked submitted → Open
                   </p>
-                </div>
+                </button>
 
-                <div
-                  onClick={() => setTab('recovery')}
-                  className="cursor-pointer rounded-2xl border border-[#22c55e]/25 bg-[#062c1e]/80 p-4 transition hover:-translate-y-1"
+                <button
+                  type="button"
+                  onClick={() => setTab('expertPortal')}
+                  className="text-left cursor-pointer rounded-2xl border border-[#22c55e]/25 bg-[#062c1e]/75 p-4 transition hover:-translate-y-1"
                 >
-                  <div className="flex items-center justify-between text-xs text-[#e7e0d0]/75">
-                    <span>Field-Validated Outcomes</span>
-                    <CheckCircle2 className="h-4 w-4 text-[#a3e635]" />
+                  <div className="flex items-center justify-between text-xs text-[#e7e0d0]/80">
+                    <span>Needs Expert Review</span>
+                    <ShieldCheck className="h-4 w-4 text-[#a3e635]" />
                   </div>
                   <p className="mt-2 text-2xl font-bold text-white">
-                    {dashboard.summary.recovery_rate}%
+                    {dashboard.summary.needs_expert_review}
                   </p>
                   <p className="mt-1 text-xs text-[#e7e0d0]/70">
-                    Across {dashboard.summary.validated_outcomes} farmer-logged follow-ups
+                    Open Expert Portal to verify →
                   </p>
-                </div>
+                </button>
 
-                <div className="rounded-2xl border border-[#22c55e]/25 bg-[#062c1e]/80 p-4">
-                  <div className="flex items-center justify-between text-xs text-[#e7e0d0]/75">
-                    <span>Suspected / Confirmed Clusters</span>
+                <button
+                  type="button"
+                  onClick={() => setTab('recovery')}
+                  className="text-left cursor-pointer rounded-2xl border border-[#22c55e]/25 bg-[#062c1e]/75 p-4 transition hover:-translate-y-1"
+                >
+                  <div className="flex items-center justify-between text-xs text-[#e7e0d0]/80">
+                    <span>Pending Follow-Ups</span>
+                    <CalendarClock className="h-4 w-4 text-[#22c55e]" />
+                  </div>
+                  <p className="mt-2 text-2xl font-bold text-white">
+                    {dashboard.summary.pending_followups}
+                  </p>
+                  <p className="mt-1 text-xs text-[#e7e0d0]/70">
+                    {dashboard.summary.validated_outcomes} outcomes logged → Open
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setTab('cropsos')}
+                  className="text-left cursor-pointer rounded-2xl border border-[#22c55e]/25 bg-[#062c1e]/75 p-4 transition hover:-translate-y-1"
+                >
+                  <div className="flex items-center justify-between text-xs text-[#e7e0d0]/80">
+                    <span>Suspected Village Clusters</span>
                     <AlertTriangle className="h-4 w-4 text-amber-400" />
                   </div>
                   <p className="mt-2 text-2xl font-bold text-white">
                     {dashboard.summary.active_outbreaks}
                   </p>
                   <p className="mt-1 text-xs text-[#e7e0d0]/70">
-                    Privacy-safe village aggregation (14d)
+                    Deduplicated 14-day radar →
                   </p>
-                </div>
-
-                <div className="rounded-2xl border border-[#22c55e]/25 bg-[#062c1e]/80 p-4">
-                  <div className="flex items-center justify-between text-xs text-[#e7e0d0]/75">
-                    <span>Total CropSOS Cases</span>
-                    <Sprout className="h-4 w-4 text-[#22c55e]" />
-                  </div>
-                  <p className="mt-2 text-2xl font-bold text-white">
-                    {dashboard.summary.total_cases}
-                  </p>
-                  <p className="mt-1 text-xs text-[#e7e0d0]/70">
-                    Click Expert Portal to verify cases
-                  </p>
-                </div>
+                </button>
               </div>
 
-              <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-                <div className="rounded-2xl border border-[#22c55e]/20 bg-[#062c1e]/70 p-5 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-base font-semibold text-white">
-                      72-Hour PMFBY Claim Deadlines
+              {/* Filterable Recent Crop Reports + Urgent 72h Deadlines */}
+              <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+                <section className="rounded-2xl border border-[#22c55e]/20 bg-[#062c1e]/60 p-5 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-base font-semibold text-[#f8f6f0]">
+                      Recent Crop Reports ({filteredCases.length})
                     </h3>
-                    <button
-                      onClick={() => setTab('kavach')}
-                      className="text-xs font-medium text-amber-300 hover:underline cursor-pointer"
+                    <select
+                      value={cropFilter}
+                      onChange={(e) => setCropFilter(e.target.value)}
+                      className="rounded-lg border border-[#22c55e]/30 bg-[#031811] px-2.5 py-1 text-xs text-[#f8f6f0]"
                     >
-                      Manage All →
-                    </button>
+                      <option value="ALL">All Crops</option>
+                      {availableCrops.map((cr) => (
+                        <option key={cr}>{cr}</option>
+                      ))}
+                    </select>
                   </div>
-                  {dashboard.urgent_claims.length === 0 ? (
-                    <p className="text-sm text-[#e7e0d0]/70">No pending draft claims.</p>
+                  {filteredCases.length === 0 ? (
+                    <p className="text-sm text-[#e7e0d0]/65">
+                      No crop reports found for this filter. Submit a report via CropSOS.
+                    </p>
                   ) : (
-                    dashboard.urgent_claims.map((cl) => (
-                      <div
-                        key={cl.id}
-                        className="flex items-center justify-between rounded-xl border border-[#22c55e]/20 bg-[#031811]/80 p-3"
-                      >
-                        <div>
-                          <p className="text-sm font-medium text-white">
-                            {cl.farmer_name} — {cl.crop_name} ({cl.village})
-                          </p>
-                          <p className="text-xs text-[#e7e0d0]/70">
-                            {cl.calamity_type.replace('_', ' ')} • {cl.estimated_loss_pct}% loss
-                          </p>
-                        </div>
-                        <span className="rounded-full bg-[#fb7185]/20 px-2.5 py-1 text-xs font-bold text-[#fb7185]">
-                          {cl.hours_remaining}h {cl.minutes_remaining}m left
-                        </span>
-                      </div>
-                    ))
-                  )}
-                </div>
-
-                <div className="rounded-2xl border border-[#22c55e]/20 bg-[#062c1e]/70 p-5 space-y-3">
-                  <h3 className="flex items-center gap-2 text-base font-semibold text-white">
-                    <Sparkles className="h-4 w-4 text-[#a3e635]" />
-                    Locally Validated Treatment Efficacy
-                  </h3>
-                  {dashboard.treatment_leaderboard.map((tr) => (
-                    <div key={tr.treatment_id} className="space-y-1">
-                      <div className="flex justify-between text-xs">
-                        <span className="text-[#f8f6f0] font-medium">{tr.treatment_name}</span>
-                        <span className="text-[#a3e635] font-semibold">
-                          {tr.success_rate}% ({tr.sample_size} logged)
-                        </span>
-                      </div>
-                      <div className="h-2 w-full rounded-full bg-[#031811] overflow-hidden">
+                    <div className="space-y-2.5">
+                      {filteredCases.slice(0, 4).map((c) => (
                         <div
-                          className="h-full rounded-full bg-gradient-to-r from-[#22c55e] to-[#a3e635]"
-                          style={{ width: `${tr.success_rate}%` }}
-                        />
-                      </div>
+                          key={c.id}
+                          onClick={() => setTab('cropsos')}
+                          className="cursor-pointer flex items-center justify-between rounded-xl border border-[#22c55e]/15 bg-[#031811]/80 p-3 hover:border-[#a3e635]/40"
+                        >
+                          <div>
+                            <p className="text-sm font-medium text-white">
+                              {c.case_code} — {c.crop_name} ({c.expert_corrected_problem || c.predicted_problem_name})
+                            </p>
+                            <p className="text-xs text-[#e7e0d0]/70">
+                              {c.village}, {c.district} • Severity: {c.severity_level}
+                            </p>
+                          </div>
+                          <span className="text-[11px] font-semibold text-[#a3e635]">
+                            {c.expert_verified ? 'Verified' : 'AI Draft'}
+                          </span>
+                        </div>
+                      ))}
                     </div>
-                  ))}
-                </div>
+                  )}
+                </section>
+
+                {/* Honest Sample-Size Treatment Outcome Summary */}
+                <section className="rounded-2xl border border-[#22c55e]/20 bg-[#062c1e]/60 p-5 space-y-4">
+                  <div>
+                    <h3 className="flex items-center gap-2 text-base font-semibold text-[#f8f6f0]">
+                      <Sparkles className="h-4 w-4 text-[#a3e635]" />
+                      Treatment Outcome Summary (Honest Sample Counts)
+                    </h3>
+                    <p className="text-xs text-[#e7e0d0]/65">
+                      Effectiveness % is withheld whenever fewer than 5 resolved follow-ups exist.
+                    </p>
+                  </div>
+                  {dashboard.treatment_leaderboard.length === 0 ? (
+                    <p className="text-sm text-[#e7e0d0]/65">
+                      No treatment follow-ups recorded yet.
+                    </p>
+                  ) : (
+                    <div className="space-y-3">
+                      {dashboard.treatment_leaderboard.map((tr) => (
+                        <div
+                          key={tr.treatment_id}
+                          className="rounded-xl border border-[#22c55e]/15 bg-[#031811]/80 p-3 space-y-1.5"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                            <span className="font-semibold text-[#f8f6f0]">{tr.treatment_name}</span>
+                            <span className="rounded-full bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-amber-300">
+                              {tr.validation_status === 'insufficient_sample'
+                                ? `Insufficient sample (n=${tr.sample_size})`
+                                : `${tr.success_rate}% (${tr.sample_size} cases)`}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap gap-3 text-[11px] text-[#e7e0d0]/75">
+                            <span>Recorded: {tr.recorded_cases}</span>
+                            <span className="text-[#a3e635]">Successful: {tr.successful_outcomes}</span>
+                            <span className="text-[#fb7185]">Unsuccessful: {tr.unsuccessful_outcomes}</span>
+                            <span>Missing follow-ups: {tr.missing_followups}</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
               </div>
 
-              {/* Privacy-Preserving Outbreak Radar */}
+              {/* Privacy-Preserving Village Outbreak Intelligence */}
               {dashboard.outbreaks.length > 0 && (
-                <div className="rounded-2xl border border-amber-500/30 bg-[#062c1e]/80 p-5 space-y-3">
+                <section className="rounded-2xl border border-amber-500/30 bg-[#062c1e]/75 p-5 space-y-3">
                   <h3 className="flex items-center gap-2 text-base font-semibold text-amber-200">
                     <AlertTriangle className="h-4 w-4 text-amber-400" />
                     Village-Level Outbreak Intelligence (Farmer PII Protected)
@@ -451,12 +558,13 @@ export function App() {
                           </span>
                         </div>
                         <p className="text-xs text-[#e7e0d0]/75">
-                          Region: <strong>{ob.district}</strong> (PIN {ob.pincode}) • {ob.case_count} deduplicated reports • Latest: {ob.latest_case_date}
+                          Region: <strong>{ob.district}</strong> (PIN {ob.pincode}) • {ob.case_count}{' '}
+                          deduplicated reports • Latest: {ob.latest_case_date}
                         </p>
                       </div>
                     ))}
                   </div>
-                </div>
+                </section>
               )}
             </div>
           </PageTransition>
@@ -479,6 +587,7 @@ export function App() {
             claims={claims}
             defaultDistrict={user.district}
             defaultVillage={user.village}
+            lang={lang}
             onRefresh={loadAll}
           />
         )}
@@ -490,10 +599,10 @@ export function App() {
             <div className="space-y-4">
               <div>
                 <h2 className="text-xl font-bold text-[#f8f6f0]">
-                  Nearby KVK &amp; Agricultural Experts
+                  KVK &amp; Agricultural Expert Directory
                 </h2>
                 <p className="text-sm text-[#e7e0d0]/75">
-                  Connect with Krishi Vigyan Kendra (KVK) specialists for verification
+                  Reference directory for crop verification (sample entries clearly tagged when in demo mode)
                 </p>
               </div>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -502,17 +611,24 @@ export function App() {
                     key={ex.id}
                     className="rounded-2xl border border-[#22c55e]/20 bg-[#062c1e]/70 p-5 space-y-2"
                   >
-                    <div className="flex items-center justify-between">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <h3 className="text-base font-semibold text-white">{ex.name}</h3>
-                      <span className="rounded-full bg-[#22c55e]/20 px-2.5 py-0.5 text-xs text-[#a3e635]">
-                        {ex.district}
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        {ex.is_demo === 1 && (
+                          <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-amber-300">
+                            Sample Directory
+                          </span>
+                        )}
+                        <span className="rounded-full bg-[#22c55e]/20 px-2.5 py-0.5 text-xs text-[#a3e635]">
+                          {ex.district}
+                        </span>
+                      </div>
                     </div>
                     <p className="text-xs text-[#e7e0d0]">
                       {ex.designation} • {ex.organization}
                     </p>
                     <p className="text-xs text-[#e7e0d0]/75">Specialties: {ex.specialty_crops}</p>
-                    <p className="text-xs font-semibold text-[#a3e635]">Helpline: {ex.phone}</p>
+                    <p className="text-xs font-semibold text-[#a3e635]">Contact: {ex.phone}</p>
                   </div>
                 ))}
               </div>

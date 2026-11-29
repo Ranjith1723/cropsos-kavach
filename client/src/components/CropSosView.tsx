@@ -5,14 +5,23 @@ import {
   Stethoscope,
   Volume2,
   UserCheck,
-  Sparkles,
   Mic,
   AlertTriangle,
   ShieldCheck,
+  ArrowLeft,
+  ArrowRight,
+  X,
 } from 'lucide-react';
-import { api, enqueueOfflineItem, speakText } from '../api';
-import { ScanningImage } from './LivingFields';
-import type { CropCase, DiagnosisResult, Expert, LangCode, OutcomeStatus } from '../types';
+import { api, enqueueOfflineItem, setStoredToken, speakText } from '../api';
+import { PageTransition, ScanningImage } from './LivingFields';
+import type {
+  CropCase,
+  DiagnosisResult,
+  Expert,
+  LangCode,
+  OutcomeStatus,
+  PublicUser,
+} from '../types';
 
 interface Props {
   cases: CropCase[];
@@ -20,17 +29,28 @@ interface Props {
   defaultDistrict: string;
   defaultVillage: string;
   lang: LangCode;
+  isGuestEmergency?: boolean;
   onRefresh: () => Promise<void>;
   onOfflineQueued: () => void;
+  onGuestSubmitted?: (user: PublicUser, token: string, caseCode: string) => void;
 }
 
+const STEPS = [
+  '1. Farmer & Farm',
+  '2. Crop & Stage',
+  '3. Symptoms & Weather',
+  '4. Photos & Voice',
+  '5. Area & Spread',
+  '6. Review & Analyze',
+];
+
 const CROP_CARDS = [
-  { id: 'Paddy', emoji: '🌾', hi: 'धान / వరి' },
-  { id: 'Cotton', emoji: '☁️', hi: 'कपास / పత్తి' },
-  { id: 'Tomato', emoji: '🍅', hi: 'टमाटर / టమోటా' },
-  { id: 'Chilli', emoji: '🌶️', hi: 'मिर्च / మిర్చి' },
-  { id: 'Wheat', emoji: '🌾', hi: 'गेहूं / గోధుమ' },
-  { id: 'Potato', emoji: '🥔', hi: 'आलू / బంగాళాదుంప' },
+  { id: 'Paddy', emoji: '🌾', sub: 'వరి / धान' },
+  { id: 'Cotton', emoji: '☁️', sub: 'పత్తి / कपास' },
+  { id: 'Tomato', emoji: '🍅', sub: 'టమోటా / टमाटर' },
+  { id: 'Chilli', emoji: '🌶️', sub: 'మిర్చి / मिर्च' },
+  { id: 'Wheat', emoji: '🌾', sub: 'గోధుమ / गेहूं' },
+  { id: 'Potato', emoji: '🥔', sub: 'బంగాళాదుంప / आलू' },
 ];
 
 const WEATHER_CARDS = [
@@ -58,45 +78,70 @@ export function CropSosView({
   defaultDistrict,
   defaultVillage,
   lang,
+  isGuestEmergency = false,
   onRefresh,
   onOfflineQueued,
+  onGuestSubmitted,
 }: Props) {
+  const [step, setStep] = useState(1);
+
+  // Step 1
   const [farmerName, setFarmerName] = useState('');
+  const [contactPhone, setContactPhone] = useState('');
   const [district, setDistrict] = useState(defaultDistrict);
   const [village, setVillage] = useState(defaultVillage);
   const [pincode, setPincode] = useState('522236');
   const [soilType, setSoilType] = useState('black_cotton');
+
+  // Step 2
   const [cropName, setCropName] = useState('Paddy');
   const [cropVariety, setCropVariety] = useState('');
   const [growthStage, setGrowthStage] = useState('Flowering');
+
+  // Step 3
   const [weather, setWeather] = useState('cyclone_rain');
+  const [symptoms, setSymptoms] = useState<string[]>(['yellow_leaf_tips', 'water_soaked_lesions']);
   const [onsetDate, setOnsetDate] = useState(() => new Date().toISOString().slice(0, 10));
+
+  // Step 4
+  const [photos, setPhotos] = useState<string[]>([]);
+  const [description, setDescription] = useState('');
+  const [listening, setListening] = useState(false);
+
+  // Step 5
   const [areaAcres, setAreaAcres] = useState(1.5);
   const [isSpreading, setIsSpreading] = useState(true);
-  const [symptoms, setSymptoms] = useState<string[]>(['yellow_leaf_tips', 'water_soaked_lesions']);
-  const [description, setDescription] = useState('');
-  const [photoData, setPhotoData] = useState('');
+  const [consentChecked, setConsentChecked] = useState(true);
 
+  // Step 6 / Results
   const [scanning, setScanning] = useState(false);
-  const [listening, setListening] = useState(false);
+  const [analysisStage, setAnalysisStage] = useState('');
   const [diagnoses, setDiagnoses] = useState<DiagnosisResult[] | null>(null);
   const [selectedTreatmentId, setSelectedTreatmentId] = useState('');
   const [selectedTreatmentName, setSelectedTreatmentName] = useState('');
   const [saving, setSaving] = useState(false);
+  const [stepError, setStepError] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
   function toggleSymptom(id: string) {
     setSymptoms((prev) => (prev.includes(id) ? prev.filter((s) => s !== id) : [...prev, id]));
   }
 
-  function handlePhotoUpload(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') setPhotoData(reader.result);
-    };
-    reader.readAsDataURL(file);
+  function handleMultiPhotoUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(e.target.files ?? []).slice(0, 4 - photos.length);
+    for (const file of files) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === 'string') {
+          setPhotos((prev) => [...prev, reader.result as string].slice(0, 4));
+        }
+      };
+      reader.readAsDataURL(file);
+    }
+  }
+
+  function removePhoto(index: number) {
+    setPhotos((prev) => prev.filter((_, i) => i !== index));
   }
 
   function handleVoiceInput() {
@@ -106,7 +151,7 @@ export function CropSosView({
       (window as unknown as { webkitSpeechRecognition?: new () => unknown }).webkitSpeechRecognition;
 
     if (!SpeechRec) {
-      setStatusMsg('Voice input is not supported in this browser — please type symptoms below.');
+      setStepError('Voice recognition is not supported in this browser — please type symptoms below.');
       return;
     }
 
@@ -132,18 +177,44 @@ export function CropSosView({
     rec.start();
   }
 
-  async function handleRunDiagnosis(e: React.FormEvent) {
-    e.preventDefault();
+  function validateAndNext() {
+    setStepError(null);
+    if (step === 1) {
+      if (!farmerName.trim() || !district.trim() || !village.trim() || !pincode.trim()) {
+        setStepError('Please enter farmer name, village, district, and pin-code.');
+        return;
+      }
+      if (isGuestEmergency && contactPhone.trim().length < 6) {
+        setStepError('Please enter a phone number so you can track your emergency case.');
+        return;
+      }
+    }
+    if (step === 3 && symptoms.length === 0 && !description.trim()) {
+      setStepError('Please tap at least one observed symptom or move to Step 4 to describe it.');
+      return;
+    }
+    if (step === 5 && isGuestEmergency && !consentChecked) {
+      setStepError('Please confirm consent to submit an emergency crop report.');
+      return;
+    }
+    setStep((s) => Math.min(6, s + 1));
+  }
+
+  async function handleRunDiagnosis() {
+    setStepError(null);
     setStatusMsg(null);
     setScanning(true);
+    setAnalysisStage('Checking image & symptom inputs...');
     try {
-      const res = await api.diagnose({
+      const fn = isGuestEmergency ? api.emergencyDiagnose : api.diagnose;
+      setAnalysisStage('Evaluating crop conditions & local field outcomes...');
+      const res = await fn({
         crop_name: cropName,
         district,
         weather_condition: weather,
         symptoms,
         description,
-        photo_data: photoData,
+        photo_data: photos[0] || '',
         is_spreading: isSpreading,
         affected_area_acres: areaAcres,
       });
@@ -154,21 +225,21 @@ export function CropSosView({
         setSelectedTreatmentName(firstTreatment.name);
       }
     } catch {
-      setStatusMsg('Network unavailable for live analysis — save as offline draft below.');
+      setStepError('Network unavailable for live analysis — save as an offline draft below.');
     } finally {
       setScanning(false);
+      setAnalysisStage('');
     }
   }
 
-  async function handleSaveCase() {
-    if (!farmerName.trim()) {
-      setStatusMsg('Please enter Farmer Name before saving.');
-      return;
-    }
+  async function handleSubmitReport() {
     setSaving(true);
+    setStepError(null);
     setStatusMsg(null);
+
     const payload = {
       farmer_name: farmerName.trim(),
+      contact_phone: contactPhone.trim(),
       district,
       village,
       pincode,
@@ -182,24 +253,34 @@ export function CropSosView({
       is_spreading: isSpreading,
       symptoms,
       description,
-      photo_data: photoData,
+      photo_data: photos[0] || '',
+      photos,
       selected_treatment_id: selectedTreatmentId,
       selected_treatment_name: selectedTreatmentName,
+      ...(isGuestEmergency ? { consent_given: true } : {}),
     };
 
     try {
       if (!navigator.onLine) throw new Error('Offline');
-      await api.createCase(payload);
-      setFarmerName('');
-      setDescription('');
-      setPhotoData('');
-      setDiagnoses(null);
-      setStatusMsg('Case saved & verified in CropSOS database.');
-      await onRefresh();
+      if (isGuestEmergency) {
+        const res = await api.emergencyReport(payload);
+        setStoredToken(res.tracking_token);
+        setStatusMsg(`Emergency report submitted! Tracking Case ID: ${res.crop_case.case_code}`);
+        onGuestSubmitted?.(res.user, res.tracking_token, res.crop_case.case_code);
+      } else {
+        const res = await api.createCase(payload);
+        setStatusMsg(`Report confirmed and saved! Case ID: ${res.crop_case.case_code}`);
+        setFarmerName('');
+        setDescription('');
+        setPhotos([]);
+        setDiagnoses(null);
+        setStep(1);
+        await onRefresh();
+      }
     } catch {
       enqueueOfflineItem('case', payload);
       onOfflineQueued();
-      setStatusMsg('Saved offline! Will sync automatically when internet returns.');
+      setStatusMsg('Saved offline! Your draft report is preserved and will sync when online.');
     } finally {
       setSaving(false);
     }
@@ -215,455 +296,617 @@ export function CropSosView({
     await onRefresh();
   }
 
+  const inputClass =
+    'w-full min-h-[44px] rounded-xl border border-[#22c55e]/30 bg-[#031811] px-3.5 py-2 text-sm text-[#f8f6f0] focus:border-[#a3e635] focus:outline-none';
+
   return (
-    <div className="space-y-6 animate-fade-up">
-      <div>
-        <h2 className="text-xl font-bold text-[#f8f6f0]">
-          CropSOS: Emergency Reporting &amp; Scientific Treatment Intelligence
-        </h2>
-        <p className="text-sm text-[#e7e0d0]/75">
-          Uncertainty-aware diagnosis with ICAR/KVK-sourced guidance, PPE &amp; PHI safety, and local recovery tracking
-        </p>
-      </div>
-
-      {statusMsg && (
-        <div className="rounded-xl border border-[#a3e635]/40 bg-[#062c1e] px-4 py-2.5 text-xs font-medium text-[#a3e635]">
-          {statusMsg}
-        </div>
-      )}
-
-      {/* Reporting Form */}
-      <form
-        onSubmit={handleRunDiagnosis}
-        className="rounded-2xl border border-[#22c55e]/20 bg-[#062c1e]/70 p-5 space-y-4"
-      >
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
-          <div>
-            <label className="block text-xs text-[#e7e0d0]/75 mb-1">Farmer Name</label>
-            <input
-              required
-              value={farmerName}
-              onChange={(e) => setFarmerName(e.target.value)}
-              placeholder="e.g. Subba Rao"
-              className="w-full rounded-xl border border-[#22c55e]/30 bg-[#031811] px-3 py-2 text-sm text-[#f8f6f0]"
-            />
-          </div>
-          <div>
-            <label className="block text-xs text-[#e7e0d0]/75 mb-1">District</label>
-            <input
-              required
-              value={district}
-              onChange={(e) => setDistrict(e.target.value)}
-              className="w-full rounded-xl border border-[#22c55e]/30 bg-[#031811] px-3 py-2 text-sm text-[#f8f6f0]"
-            />
-          </div>
-          <div>
-            <label className="block text-xs text-[#e7e0d0]/75 mb-1">Village</label>
-            <input
-              required
-              value={village}
-              onChange={(e) => setVillage(e.target.value)}
-              className="w-full rounded-xl border border-[#22c55e]/30 bg-[#031811] px-3 py-2 text-sm text-[#f8f6f0]"
-            />
-          </div>
-          <div>
-            <label className="block text-xs text-[#e7e0d0]/75 mb-1">Pin-code</label>
-            <input
-              required
-              value={pincode}
-              onChange={(e) => setPincode(e.target.value)}
-              className="w-full rounded-xl border border-[#22c55e]/30 bg-[#031811] px-3 py-2 text-sm text-[#f8f6f0]"
-            />
-          </div>
-          <div>
-            <label className="block text-xs text-[#e7e0d0]/75 mb-1">Land / Soil Type</label>
-            <select
-              value={soilType}
-              onChange={(e) => setSoilType(e.target.value)}
-              className="w-full rounded-xl border border-[#22c55e]/30 bg-[#031811] px-3 py-2 text-sm text-[#f8f6f0]"
-            >
-              <option value="black_cotton">Black Cotton (Regur)</option>
-              <option value="alluvial">Alluvial / Delta</option>
-              <option value="red_loamy">Red Loamy</option>
-              <option value="coastal_saline">Coastal Saline</option>
-              <option value="sandy_loam">Sandy Loam</option>
-            </select>
-          </div>
-        </div>
-
-        {/* Visual Crop Selector */}
+    <PageTransition>
+      <div className="space-y-8">
         <div>
-          <label className="block text-xs text-[#e7e0d0]/75 mb-2">
-            1. Tap Your Crop (పంట / फसल)
-          </label>
-          <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
-            {CROP_CARDS.map((c) => {
-              const active = cropName === c.id;
-              return (
-                <button
-                  type="button"
-                  key={c.id}
-                  onClick={() => setCropName(c.id)}
-                  className={`flex flex-col items-center justify-center rounded-xl border py-2.5 px-2 text-xs font-medium transition hover:-translate-y-0.5 cursor-pointer ${
-                    active
-                      ? 'border-[#a3e635] bg-[#22c55e]/20 text-white'
-                      : 'border-[#22c55e]/20 bg-[#031811] text-[#e7e0d0]'
-                  }`}
-                >
-                  <span className="text-xl mb-1">{c.emoji}</span>
-                  <span>{c.id}</span>
-                  <span className="text-[10px] text-[#e7e0d0]/60">{c.hi}</span>
-                </button>
-              );
-            })}
-          </div>
+          <p className="text-xs font-semibold uppercase tracking-wider text-[#a3e635]">
+            Guided CropSOS Reporting
+          </p>
+          <h2 className="mt-1 text-2xl font-bold text-[#f8f6f0]">
+            {isGuestEmergency ? 'Emergency Crop Report (No Account Needed)' : 'Report Crop Emergency'}
+          </h2>
+          <p className="mt-1 text-sm text-[#e7e0d0]/75">
+            Step-by-step reporting with multi-photo upload, voice notes, uncertainty transparency, and ICAR/KVK-sourced treatment guidance
+          </p>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
-          <div>
-            <label className="block text-xs text-[#e7e0d0]/75 mb-1">Variety (optional)</label>
-            <input
-              value={cropVariety}
-              onChange={(e) => setCropVariety(e.target.value)}
-              placeholder="e.g. BPT-5204"
-              className="w-full rounded-xl border border-[#22c55e]/30 bg-[#031811] px-3 py-2 text-sm text-[#f8f6f0]"
-            />
+        {statusMsg && (
+          <div className="rounded-2xl border border-[#a3e635]/40 bg-[#062c1e] px-4 py-3 text-sm font-medium text-[#a3e635]">
+            {statusMsg}
           </div>
-          <div>
-            <label className="block text-xs text-[#e7e0d0]/75 mb-1">Growth Stage</label>
-            <select
-              value={growthStage}
-              onChange={(e) => setGrowthStage(e.target.value)}
-              className="w-full rounded-xl border border-[#22c55e]/30 bg-[#031811] px-3 py-2 text-sm text-[#f8f6f0]"
-            >
-              {['Seedling', 'Vegetative', 'Flowering', 'Fruiting / Boll', 'Ready to Harvest'].map((s) => (
-                <option key={s}>{s}</option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="block text-xs text-[#e7e0d0]/75 mb-1">Symptoms Started</label>
-            <input
-              type="date"
-              value={onsetDate}
-              onChange={(e) => setOnsetDate(e.target.value)}
-              className="w-full rounded-xl border border-[#22c55e]/30 bg-[#031811] px-3 py-2 text-sm text-[#f8f6f0]"
-            />
-          </div>
-          <div>
-            <label className="block text-xs text-[#e7e0d0]/75 mb-1">Affected Acres &amp; Spread</label>
-            <div className="flex items-center gap-2">
-              <input
-                type="number"
-                step="0.5"
-                min="0.1"
-                value={areaAcres}
-                onChange={(e) => setAreaAcres(Number(e.target.value))}
-                className="w-20 rounded-xl border border-[#22c55e]/30 bg-[#031811] px-2.5 py-2 text-sm text-[#f8f6f0]"
-              />
-              <label className="flex items-center gap-1.5 text-xs text-[#e7e0d0] cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={isSpreading}
-                  onChange={(e) => setIsSpreading(e.target.checked)}
-                />
-                Spreading?
-              </label>
-            </div>
-          </div>
-        </div>
-
-        {/* Weather & Symptoms */}
-        <div>
-          <label className="block text-xs text-[#e7e0d0]/75 mb-1.5">Recent Weather</label>
-          <div className="flex flex-wrap gap-1.5">
-            {WEATHER_CARDS.map((w) => (
-              <button
-                type="button"
-                key={w.id}
-                onClick={() => setWeather(w.id)}
-                className={`inline-flex items-center gap-1 rounded-xl border px-3 py-1.5 text-xs transition cursor-pointer ${
-                  weather === w.id
-                    ? 'border-[#a3e635] bg-[#22c55e]/20 text-white'
-                    : 'border-[#22c55e]/20 bg-[#031811] text-[#e7e0d0]'
-                }`}
-              >
-                <span>{w.emoji}</span>
-                <span>{w.label}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div>
-          <label className="block text-xs text-[#e7e0d0]/75 mb-2">Observed Symptoms (1-Tap)</label>
-          <div className="flex flex-wrap gap-2">
-            {SYMPTOM_OPTIONS.map((sym) => {
-              const active = symptoms.includes(sym.id);
-              return (
-                <button
-                  type="button"
-                  key={sym.id}
-                  onClick={() => toggleSymptom(sym.id)}
-                  className={`rounded-xl border px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
-                    active
-                      ? 'border-[#a3e635] bg-[#22c55e]/20 text-white'
-                      : 'border-[#22c55e]/20 bg-[#031811] text-[#e7e0d0]'
-                  }`}
-                >
-                  {sym.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 items-center">
-          <div>
-            <label className="block text-xs text-[#e7e0d0]/75 mb-1">
-              Crop Photo (Optional — works without photo on slow networks)
-            </label>
-            <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-dashed border-[#22c55e]/40 bg-[#031811] px-3 py-2 text-xs text-[#e7e0d0]">
-              <Camera className="h-4 w-4 text-[#a3e635]" />
-              <span>{photoData ? 'Photo attached ✓' : 'Capture / Upload crop photo'}</span>
-              <input type="file" accept="image/*" onChange={handlePhotoUpload} className="hidden" />
-            </label>
-          </div>
-          <div>
-            <label className="block text-xs text-[#e7e0d0]/75 mb-1">Voice / Text Description</label>
-            <div className="flex gap-2">
-              <input
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder="Speak or type crop symptoms..."
-                className="flex-1 rounded-xl border border-[#22c55e]/30 bg-[#031811] px-3 py-2 text-sm text-[#f8f6f0]"
-              />
-              <button
-                type="button"
-                onClick={handleVoiceInput}
-                className={`rounded-xl border px-3 py-2 text-xs font-semibold cursor-pointer ${
-                  listening
-                    ? 'border-[#fb7185] bg-[#fb7185]/20 text-[#fb7185]'
-                    : 'border-[#22c55e]/30 bg-[#031811] text-[#a3e635]'
-                }`}
-                title="Voice Reporting"
-              >
-                <Mic className="h-4 w-4" />
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {photoData && (
-          <ScanningImage
-            src={photoData}
-            alt="Uploaded crop preview"
-            scanning={scanning}
-            stageLabel={scanning ? 'Evaluating symptoms & image quality...' : undefined}
-          />
         )}
 
-        <div className="flex flex-wrap justify-end gap-2">
-          <button
-            type="submit"
-            className="inline-flex items-center gap-2 rounded-xl bg-[#22c55e] px-5 py-2.5 text-sm font-bold text-[#031811] hover:bg-[#a3e635] cursor-pointer"
-          >
-            <Stethoscope className="h-4 w-4" />
-            Analyze Problem &amp; Uncertainty
-          </button>
-        </div>
-      </form>
-
-      {/* Uncertainty-Aware Diagnosis & Scientific Treatment Plan */}
-      {diagnoses && diagnoses[0] && (
-        <div className="rounded-2xl border border-[#a3e635]/40 bg-[#062c1e]/90 p-5 space-y-4">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="rounded-full bg-[#22c55e]/20 px-2.5 py-0.5 text-xs font-bold text-[#a3e635]">
-                  {diagnoses[0].confidence_score}% Symptom Match
-                </span>
-                <span className="rounded-full bg-amber-500/20 px-2.5 py-0.5 text-xs font-semibold text-amber-300 uppercase">
-                  Severity: {diagnoses[0].severity}
-                </span>
-                <span className="text-xs text-[#e7e0d0]/70">{diagnoses[0].category}</span>
-              </div>
-              <h3 className="mt-1.5 text-lg font-bold text-white">{diagnoses[0].problem_name}</h3>
-              <p className="mt-1 text-sm text-[#e7e0d0]">{diagnoses[0].summary}</p>
+        {/* 6-Step Progress Bar */}
+        <div className="rounded-2xl border border-[#22c55e]/20 bg-[#062c1e]/75 p-5 space-y-6">
+          <div className="space-y-2">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-bold text-[#a3e635]">{STEPS[step - 1]}</span>
+              <span className="text-[#e7e0d0]/70">Step {step} of 6</span>
             </div>
-            <button
-              type="button"
-              onClick={() =>
-                speakText(
-                  `${diagnoses[0].problem_name}. ${diagnoses[0].uncertainty_note}`,
-                  lang
-                )
-              }
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#22c55e]/40 bg-[#031811] px-3 py-2 text-xs font-semibold text-[#a3e635] cursor-pointer"
-            >
-              <Volume2 className="h-4 w-4" />
-              Listen Advice
-            </button>
-          </div>
-
-          {/* Uncertainty & Image Quality Notice */}
-          <div className="rounded-xl border border-amber-500/30 bg-amber-950/25 p-3 text-xs space-y-1">
-            <div className="flex items-center gap-1.5 font-semibold text-amber-300">
-              <AlertTriangle className="h-3.5 w-3.5" />
-              Uncertainty &amp; Verification Notice ({diagnoses[0].uncertainty_level.replace('_', ' ')})
+            <div className="h-2 w-full rounded-full bg-[#031811] overflow-hidden">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-[#22c55e] to-[#a3e635] transition-all duration-300"
+                style={{ width: `${(step / 6) * 100}%` }}
+              />
             </div>
-            <p className="text-[#e7e0d0]">{diagnoses[0].uncertainty_note}</p>
-            <p className="text-[#e7e0d0]/75">{diagnoses[0].image_quality_note}</p>
-            {diagnoses[0].alternative_possibilities.length > 0 && (
-              <p className="text-[#e7e0d0]/80">
-                Alternatives to rule out: {diagnoses[0].alternative_possibilities.join(' • ')}
-              </p>
-            )}
-          </div>
-
-          {/* Treatments with Scientific Metadata */}
-          <div className="space-y-3">
-            {diagnoses[0].treatments.map((tr) => {
-              const selected = selectedTreatmentId === tr.id;
-              return (
-                <div
-                  key={tr.id}
-                  onClick={() => {
-                    setSelectedTreatmentId(tr.id);
-                    setSelectedTreatmentName(tr.name);
-                  }}
-                  className={`cursor-pointer rounded-xl border p-4 space-y-1.5 transition ${
-                    selected
-                      ? 'border-[#a3e635] bg-[#031811]'
-                      : 'border-[#22c55e]/20 bg-[#031811]/60 hover:border-[#22c55e]/40'
+            <div className="hidden sm:grid grid-cols-6 gap-2 pt-1 text-[11px]">
+              {STEPS.map((label, idx) => (
+                <button
+                  type="button"
+                  key={label}
+                  onClick={() => idx + 1 <= step && setStep(idx + 1)}
+                  className={`text-left truncate cursor-pointer ${
+                    idx + 1 === step
+                      ? 'text-[#a3e635] font-bold'
+                      : idx + 1 < step
+                        ? 'text-[#22c55e]'
+                        : 'text-[#e7e0d0]/40'
                   }`}
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-bold text-white">{tr.name}</span>
-                      <span className="rounded bg-[#062c1e] px-2 py-0.5 text-[10px] uppercase text-[#a3e635]">
-                        {tr.type}
-                      </span>
-                      <span className="inline-flex items-center gap-1 rounded bg-[#22c55e]/15 px-2 py-0.5 text-[10px] text-[#22c55e]">
-                        <ShieldCheck className="h-3 w-3" />
-                        {tr.evidence_label}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-2 text-xs">
-                      {tr.local_success_rate !== null && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-[#22c55e]/20 px-2.5 py-0.5 font-semibold text-[#a3e635]">
-                          <Sparkles className="h-3 w-3" />
-                          {tr.local_success_rate}% Local ({tr.local_sample_size} cases)
-                        </span>
-                      )}
-                      <span className="font-semibold text-amber-300">₹{tr.cost_per_acre_inr}/acre</span>
-                    </div>
-                  </div>
-                  <p className="text-xs text-[#e7e0d0]">
-                    <strong>Dosage &amp; Method:</strong> {tr.dosage} — {tr.application_method}
-                  </p>
-                  <p className="text-[11px] text-rose-200/90">
-                    <strong>Safety &amp; PPE:</strong> {tr.precautions} PPE: {tr.ppe_guidance} •{' '}
-                    <strong>PHI:</strong> {tr.phi_days} days
-                  </p>
-                  <p className="text-[11px] text-[#e7e0d0]/60">
-                    Source: {tr.source} (Verified {tr.last_verified_date})
-                  </p>
-                </div>
-              );
-            })}
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
 
-          <div className="flex justify-end">
-            <button
-              type="button"
-              disabled={saving}
-              onClick={handleSaveCase}
-              className="rounded-xl bg-[#22c55e] px-5 py-2.5 text-sm font-bold text-[#031811] hover:bg-[#a3e635] cursor-pointer"
-            >
-              {saving ? 'Saving...' : 'Save Report & Generate Case ID'}
-            </button>
-          </div>
-        </div>
-      )}
+          {stepError && (
+            <div className="rounded-xl border border-[#fb7185]/40 bg-[#fb7185]/15 px-3.5 py-2.5 text-xs text-[#fb7185]">
+              {stepError}
+            </div>
+          )}
 
-      {/* Historical Cases */}
-      <div className="space-y-3">
-        <h3 className="text-base font-semibold text-[#f8f6f0]">
-          Reported Cases &amp; Outcome Validation ({cases.length})
-        </h3>
-        {cases.map((c) => {
-          const districtExpert =
-            experts.find((e) => e.district.toLowerCase() === c.district.toLowerCase()) ?? experts[0];
-          return (
-            <div
-              key={c.id}
-              className="rounded-2xl border border-[#22c55e]/20 bg-[#062c1e]/60 p-4 space-y-2.5"
-            >
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="rounded bg-[#031811] px-2 py-0.5 text-[11px] font-mono text-[#a3e635]">
-                      {c.case_code}
-                    </span>
-                    <span className="text-sm font-semibold text-white">
-                      {c.crop_name} — {c.expert_corrected_problem || c.predicted_problem_name}
-                    </span>
-                    <span className="text-xs text-[#e7e0d0]/70">
-                      • {c.farmer_name} ({c.village}, {c.district})
-                    </span>
-                  </div>
-                  <p className="mt-1 text-xs text-[#e7e0d0]/80">
-                    Treatment: <strong>{c.selected_treatment_name || 'Pending Expert Review'}</strong>
-                  </p>
-                </div>
-
-                <span className="rounded-full bg-[#031811] px-2.5 py-0.5 text-xs font-semibold capitalize text-[#a3e635]">
-                  {c.outcome_status}
-                </span>
+          {/* STEP 1: Farmer & Farm */}
+          {step === 1 && (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 animate-fade-up">
+              <div>
+                <label className="block text-xs text-[#e7e0d0]/80 mb-1">Farmer Name *</label>
+                <input
+                  value={farmerName}
+                  onChange={(e) => setFarmerName(e.target.value)}
+                  placeholder="e.g. Subba Rao"
+                  className={inputClass}
+                />
               </div>
+              <div>
+                <label className="block text-xs text-[#e7e0d0]/80 mb-1">
+                  Phone Number {isGuestEmergency ? '*' : '(optional)'}
+                </label>
+                <input
+                  type="tel"
+                  value={contactPhone}
+                  onChange={(e) => setContactPhone(e.target.value)}
+                  placeholder="10-digit mobile for case tracking"
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-[#e7e0d0]/80 mb-1">Land / Soil Type *</label>
+                <select value={soilType} onChange={(e) => setSoilType(e.target.value)} className={inputClass}>
+                  <option value="black_cotton">Black Cotton (Regur)</option>
+                  <option value="alluvial">Alluvial / River Delta</option>
+                  <option value="red_loamy">Red Loamy Soil</option>
+                  <option value="coastal_saline">Coastal Saline Land</option>
+                  <option value="sandy_loam">Sandy Loam</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs text-[#e7e0d0]/80 mb-1">District *</label>
+                <input value={district} onChange={(e) => setDistrict(e.target.value)} className={inputClass} />
+              </div>
+              <div>
+                <label className="block text-xs text-[#e7e0d0]/80 mb-1">Village *</label>
+                <input value={village} onChange={(e) => setVillage(e.target.value)} className={inputClass} />
+              </div>
+              <div>
+                <label className="block text-xs text-[#e7e0d0]/80 mb-1">Pin-code *</label>
+                <input value={pincode} onChange={(e) => setPincode(e.target.value)} className={inputClass} />
+              </div>
+            </div>
+          )}
 
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#22c55e]/15 text-xs">
-                <div className="flex items-center gap-2">
-                  <span className="text-[#e7e0d0]/70">Outcome:</span>
-                  {(['recovered', 'partial', 'failed'] as const).map((st) => (
+          {/* STEP 2: Crop, Variety & Growth Stage */}
+          {step === 2 && (
+            <div className="space-y-4 animate-fade-up">
+              <div>
+                <label className="block text-xs text-[#e7e0d0]/80 mb-2">Tap Crop (పంట / फसल)</label>
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
+                  {CROP_CARDS.map((c) => (
                     <button
-                      key={st}
-                      onClick={() => handleLogOutcome(c.id, st)}
-                      className={`rounded-lg border px-2.5 py-1 capitalize cursor-pointer ${
-                        c.outcome_status === st
+                      type="button"
+                      key={c.id}
+                      onClick={() => setCropName(c.id)}
+                      className={`flex min-h-[76px] flex-col items-center justify-center rounded-xl border p-3 text-xs font-medium transition cursor-pointer ${
+                        cropName === c.id
                           ? 'border-[#a3e635] bg-[#22c55e]/20 text-white'
                           : 'border-[#22c55e]/20 bg-[#031811] text-[#e7e0d0]'
                       }`}
                     >
-                      {st}
+                      <span className="text-2xl mb-1">{c.emoji}</span>
+                      <span>{c.id}</span>
+                      <span className="text-[10px] text-[#e7e0d0]/60">{c.sub}</span>
                     </button>
                   ))}
                 </div>
-
-                {districtExpert && (
-                  <button
-                    onClick={() => handleEscalate(c.id, districtExpert.id)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#22c55e]/30 bg-[#031811] px-2.5 py-1 text-[#a3e635] cursor-pointer"
+              </div>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <label className="block text-xs text-[#e7e0d0]/80 mb-1">
+                    Crop Variety (optional)
+                  </label>
+                  <input
+                    value={cropVariety}
+                    onChange={(e) => setCropVariety(e.target.value)}
+                    placeholder="e.g. BPT-5204 / MTU-1010"
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-[#e7e0d0]/80 mb-1">Growth Stage</label>
+                  <select
+                    value={growthStage}
+                    onChange={(e) => setGrowthStage(e.target.value)}
+                    className={inputClass}
                   >
-                    {c.escalated_expert_id ? (
-                      <>
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                        Escalated to KVK Expert
-                      </>
-                    ) : (
-                      <>
-                        <UserCheck className="h-3.5 w-3.5" />
-                        Escalate to {districtExpert.name}
-                      </>
-                    )}
-                  </button>
-                )}
+                    {['Seedling', 'Vegetative', 'Flowering', 'Fruiting / Boll', 'Ready to Harvest'].map((s) => (
+                      <option key={s}>{s}</option>
+                    ))}
+                  </select>
+                </div>
               </div>
             </div>
-          );
-        })}
+          )}
+
+          {/* STEP 3: Symptoms & Weather */}
+          {step === 3 && (
+            <div className="space-y-4 animate-fade-up">
+              <div>
+                <label className="block text-xs text-[#e7e0d0]/80 mb-2">Recent Weather Condition</label>
+                <div className="flex flex-wrap gap-2">
+                  {WEATHER_CARDS.map((w) => (
+                    <button
+                      type="button"
+                      key={w.id}
+                      onClick={() => setWeather(w.id)}
+                      className={`inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs transition cursor-pointer ${
+                        weather === w.id
+                          ? 'border-[#a3e635] bg-[#22c55e]/20 text-white'
+                          : 'border-[#22c55e]/20 bg-[#031811] text-[#e7e0d0]'
+                      }`}
+                    >
+                      <span>{w.emoji}</span>
+                      <span>{w.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs text-[#e7e0d0]/80 mb-2">Observed Symptoms</label>
+                <div className="flex flex-wrap gap-2">
+                  {SYMPTOM_OPTIONS.map((sym) => (
+                    <button
+                      type="button"
+                      key={sym.id}
+                      onClick={() => toggleSymptom(sym.id)}
+                      className={`min-h-[40px] rounded-xl border px-3.5 py-1.5 text-xs font-medium transition cursor-pointer ${
+                        symptoms.includes(sym.id)
+                          ? 'border-[#a3e635] bg-[#22c55e]/20 text-white'
+                          : 'border-[#22c55e]/20 bg-[#031811] text-[#e7e0d0]'
+                      }`}
+                    >
+                      {sym.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="max-w-xs">
+                <label className="block text-xs text-[#e7e0d0]/80 mb-1">When Did Symptoms Appear?</label>
+                <input
+                  type="date"
+                  value={onsetDate}
+                  onChange={(e) => setOnsetDate(e.target.value)}
+                  className={inputClass}
+                />
+              </div>
+            </div>
+          )}
+
+          {/* STEP 4: Multi-Photo Upload & Voice/Text */}
+          {step === 4 && (
+            <div className="space-y-4 animate-fade-up">
+              <div>
+                <label className="block text-xs text-[#e7e0d0]/80 mb-2">
+                  Crop Photographs (Up to 4 photos — optional on slow 2G/3G networks)
+                </label>
+                <label className="flex min-h-[56px] cursor-pointer items-center justify-center gap-2 rounded-2xl border border-dashed border-[#22c55e]/45 bg-[#031811] px-4 py-3 text-xs text-[#e7e0d0]">
+                  <Camera className="h-4 w-4 text-[#a3e635]" />
+                  <span>
+                    {photos.length >= 4
+                      ? 'Maximum 4 photos attached'
+                      : `Capture Camera / Upload Photos (${photos.length}/4)`}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    capture="environment"
+                    disabled={photos.length >= 4}
+                    onChange={handleMultiPhotoUpload}
+                    className="hidden"
+                  />
+                </label>
+
+                {photos.length > 0 && (
+                  <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                    {photos.map((src, idx) => (
+                      <div key={idx} className="relative overflow-hidden rounded-xl border border-[#22c55e]/30">
+                        <img src={src} alt={`Crop ${idx + 1}`} className="h-24 w-full object-cover" />
+                        <button
+                          type="button"
+                          onClick={() => removePhoto(idx)}
+                          className="absolute top-1.5 right-1.5 rounded-full bg-[#031811]/90 p-1 text-[#fb7185] cursor-pointer"
+                          aria-label="Remove photo"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-xs text-[#e7e0d0]/80 mb-1">
+                  Voice or Text Description
+                </label>
+                <div className="flex gap-2">
+                  <textarea
+                    rows={3}
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    placeholder="Speak in Telugu/Hindi/English or type what you observe..."
+                    className="flex-1 rounded-xl border border-[#22c55e]/30 bg-[#031811] px-3.5 py-2.5 text-sm text-[#f8f6f0]"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleVoiceInput}
+                    className={`min-w-[48px] rounded-xl border px-3 py-2 text-xs font-semibold cursor-pointer ${
+                      listening
+                        ? 'border-[#fb7185] bg-[#fb7185]/20 text-[#fb7185]'
+                        : 'border-[#22c55e]/30 bg-[#031811] text-[#a3e635]'
+                    }`}
+                    title="Voice Reporting"
+                  >
+                    <Mic className="h-5 w-5 mx-auto" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* STEP 5: Area & Spread */}
+          {step === 5 && (
+            <div className="space-y-4 animate-fade-up">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <label className="block text-xs text-[#e7e0d0]/80 mb-1">Affected Area (Acres)</label>
+                  <input
+                    type="number"
+                    step="0.5"
+                    min="0.1"
+                    value={areaAcres}
+                    onChange={(e) => setAreaAcres(Number(e.target.value))}
+                    className={inputClass}
+                  />
+                </div>
+                <div className="flex items-end pb-2">
+                  <label className="flex min-h-[44px] items-center gap-2.5 rounded-xl border border-[#22c55e]/30 bg-[#031811] px-4 py-2 text-sm text-[#f8f6f0] cursor-pointer w-full">
+                    <input
+                      type="checkbox"
+                      checked={isSpreading}
+                      onChange={(e) => setIsSpreading(e.target.checked)}
+                    />
+                    <span>Symptoms are actively spreading to nearby plants</span>
+                  </label>
+                </div>
+              </div>
+
+              {isGuestEmergency && (
+                <label className="flex items-start gap-2.5 rounded-xl border border-[#22c55e]/25 bg-[#031811]/70 p-3.5 text-xs text-[#e7e0d0] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={consentChecked}
+                    onChange={(e) => setConsentChecked(e.target.checked)}
+                    className="mt-0.5"
+                  />
+                  <span>
+                    I consent to CropSOS Kavach storing this report and photographs for diagnosis, KVK expert review, and anonymised village outbreak alerts (personal contact info is never shown publicly).
+                  </span>
+                </label>
+              )}
+            </div>
+          )}
+
+          {/* STEP 6: Review, Run Analysis & Submit */}
+          {step === 6 && (
+            <div className="space-y-4 animate-fade-up">
+              <div className="rounded-xl border border-[#22c55e]/25 bg-[#031811]/80 p-4 text-xs grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <div><strong>Farmer:</strong> {farmerName} ({village}, {district} - {pincode})</div>
+                <div><strong>Crop &amp; Stage:</strong> {cropName} {cropVariety ? `(${cropVariety})` : ''} • {growthStage}</div>
+                <div><strong>Soil &amp; Weather:</strong> {soilType} • {weather.replace('_', ' ')}</div>
+                <div><strong>Area &amp; Photos:</strong> {areaAcres} acres • {isSpreading ? 'Spreading' : 'Contained'} • {photos.length} photo(s)</div>
+              </div>
+
+              {photos[0] && (
+                <ScanningImage
+                  src={photos[0]}
+                  alt="Crop photo for analysis"
+                  scanning={scanning}
+                  stageLabel={analysisStage || undefined}
+                />
+              )}
+
+              <div className="flex flex-wrap gap-3">
+                <button
+                  type="button"
+                  onClick={() => void handleRunDiagnosis()}
+                  disabled={scanning}
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#a3e635]/50 bg-[#031811] px-4 py-2 text-sm font-semibold text-[#a3e635] hover:bg-[#22c55e]/15 cursor-pointer"
+                >
+                  <Stethoscope className="h-4 w-4" />
+                  {scanning ? 'Analyzing...' : diagnoses ? 'Re-Run Analysis' : 'Run Preliminary Analysis'}
+                </button>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => void handleSubmitReport()}
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#22c55e] px-5 py-2 text-sm font-bold text-[#031811] hover:bg-[#a3e635] cursor-pointer"
+                >
+                  {saving ? 'Submitting...' : 'Submit Report & Get Case ID'}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Wizard Navigation Buttons */}
+          <div className="flex items-center justify-between pt-3 border-t border-[#22c55e]/15">
+            <button
+              type="button"
+              disabled={step === 1}
+              onClick={() => {
+                setStepError(null);
+                setStep((s) => Math.max(1, s - 1));
+              }}
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[#22c55e]/30 px-4 py-2 text-xs font-semibold text-[#e7e0d0] disabled:opacity-35 cursor-pointer"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              Back
+            </button>
+            {step < 6 && (
+              <button
+                type="button"
+                onClick={validateAndNext}
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[#22c55e] px-5 py-2 text-xs font-bold text-[#031811] hover:bg-[#a3e635] cursor-pointer"
+              >
+                Continue
+                <ArrowRight className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Preliminary Diagnosis & Scientific Treatment Cards */}
+        {diagnoses && diagnoses[0] && (
+          <div className="rounded-2xl border border-[#a3e635]/40 bg-[#062c1e]/90 p-5 space-y-4 animate-fade-up">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="rounded-full bg-[#22c55e]/20 px-2.5 py-0.5 text-xs font-bold text-[#a3e635]">
+                    {diagnoses[0].confidence_score}% Symptom Match
+                  </span>
+                  <span className="rounded-full bg-amber-500/20 px-2.5 py-0.5 text-xs font-semibold text-amber-300 uppercase">
+                    AI-Estimated Severity: {diagnoses[0].severity}
+                  </span>
+                </div>
+                <h3 className="mt-1.5 text-lg font-bold text-[#f8f6f0]">{diagnoses[0].problem_name}</h3>
+                <p className="mt-1 text-sm text-[#e7e0d0]">{diagnoses[0].summary}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  speakText(`${diagnoses[0].problem_name}. ${diagnoses[0].uncertainty_note}`, lang)
+                }
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#22c55e]/40 bg-[#031811] px-3 py-1.5 text-xs font-semibold text-[#a3e635] cursor-pointer"
+              >
+                <Volume2 className="h-4 w-4" />
+                Listen Advice
+              </button>
+            </div>
+
+            <div className="rounded-xl border border-amber-500/30 bg-amber-950/25 p-3.5 text-xs space-y-1">
+              <div className="flex items-center gap-1.5 font-semibold text-amber-300">
+                <AlertTriangle className="h-3.5 w-3.5" />
+                Uncertainty &amp; Verification Notice ({diagnoses[0].uncertainty_level.replace('_', ' ')})
+              </div>
+              <p className="text-[#e7e0d0]">{diagnoses[0].uncertainty_note}</p>
+              <p className="text-[#e7e0d0]/75">{diagnoses[0].image_quality_note}</p>
+              {diagnoses[0].alternative_possibilities.length > 0 && (
+                <p className="text-[#e7e0d0]/80">
+                  Alternative possibilities: {diagnoses[0].alternative_possibilities.join(' • ')}
+                </p>
+              )}
+            </div>
+
+            <div className="space-y-3">
+              {diagnoses[0].treatments.map((tr) => {
+                const selected = selectedTreatmentId === tr.id;
+                return (
+                  <div
+                    key={tr.id}
+                    onClick={() => {
+                      setSelectedTreatmentId(tr.id);
+                      setSelectedTreatmentName(tr.name);
+                    }}
+                    className={`cursor-pointer rounded-xl border p-4 space-y-2 transition ${
+                      selected
+                        ? 'border-[#a3e635] bg-[#031811]'
+                        : 'border-[#22c55e]/20 bg-[#031811]/60 hover:border-[#22c55e]/40'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-bold text-[#f8f6f0]">{tr.name}</span>
+                        <span className="rounded bg-[#062c1e] px-2 py-0.5 text-[10px] uppercase text-[#a3e635]">
+                          {tr.type}
+                        </span>
+                        <span className="inline-flex items-center gap-1 rounded bg-[#22c55e]/15 px-2 py-0.5 text-[10px] text-[#22c55e]">
+                          <ShieldCheck className="h-3 w-3" />
+                          {tr.evidence_label}
+                        </span>
+                      </div>
+                      <span className="font-semibold text-xs text-amber-300">
+                        ~₹{tr.cost_per_acre_inr}/acre
+                      </span>
+                    </div>
+
+                    <div className="text-[11px] text-[#e7e0d0]/85 flex flex-wrap gap-3">
+                      <span>Recorded cases: <strong>{tr.local_sample_size + tr.missing_followups}</strong></span>
+                      <span>Successful: <strong>{tr.successful_outcomes}</strong></span>
+                      <span>Unsuccessful: <strong>{tr.unsuccessful_outcomes}</strong></span>
+                      <span>Pending follow-ups: <strong>{tr.missing_followups}</strong></span>
+                      <span className="text-amber-300">
+                        {tr.validation_status === 'insufficient_sample'
+                          ? 'Validation: Insufficient sample (<5 resolved cases)'
+                          : tr.local_success_rate !== null
+                            ? `Field success: ${tr.local_success_rate}% (n=${tr.local_sample_size})`
+                            : 'No local outcome sample yet'}
+                      </span>
+                    </div>
+
+                    <p className="text-xs text-[#e7e0d0]">
+                      <strong>Guidance:</strong> {tr.dosage} — {tr.application_method}
+                    </p>
+                    <p className="text-[11px] text-[#fb7185]/90">
+                      <strong>Safety &amp; PPE:</strong> {tr.precautions} PPE: {tr.ppe_guidance} •{' '}
+                      <strong>PHI:</strong> {tr.phi_days} days
+                    </p>
+                    <p className="text-[11px] text-[#e7e0d0]/60">
+                      Source: {tr.source} (Verified {tr.last_verified_date})
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Existing Case Records */}
+        {!isGuestEmergency && (
+          <div className="space-y-3">
+            <h3 className="text-base font-semibold text-[#f8f6f0]">
+              Case Records &amp; Outcome Tracking ({cases.length})
+            </h3>
+            {cases.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-[#22c55e]/25 p-8 text-center text-sm text-[#e7e0d0]/70">
+                No crop reports recorded in this workspace yet. Complete the 6-step wizard above to submit a report.
+              </div>
+            ) : (
+              cases.map((c) => {
+                const districtExpert =
+                  experts.find((e) => e.district.toLowerCase() === c.district.toLowerCase()) ??
+                  experts[0];
+                return (
+                  <div
+                    key={c.id}
+                    className="rounded-2xl border border-[#22c55e]/20 bg-[#062c1e]/60 p-4 space-y-2.5"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="flex items-start gap-3">
+                        {c.photos[0] && (
+                          <img
+                            src={c.photos[0]}
+                            alt={c.crop_name}
+                            className="h-14 w-14 rounded-xl object-cover border border-[#22c55e]/30"
+                          />
+                        )}
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            {c.is_demo === 1 && (
+                              <span className="rounded bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold uppercase text-amber-300">
+                                Demo Data
+                              </span>
+                            )}
+                            <span className="rounded bg-[#031811] px-2 py-0.5 text-[11px] font-mono text-[#a3e635]">
+                              {c.case_code}
+                            </span>
+                            <span className="text-sm font-semibold text-white">
+                              {c.crop_name} — {c.expert_corrected_problem || c.predicted_problem_name}
+                            </span>
+                            <span className="text-xs text-[#e7e0d0]/70">
+                              • {c.farmer_name} ({c.village}, {c.district})
+                            </span>
+                          </div>
+                          <p className="mt-1 text-xs text-[#e7e0d0]/80">
+                            Treatment:{' '}
+                            <strong>{c.selected_treatment_name || 'Pending Expert Review'}</strong>
+                          </p>
+                        </div>
+                      </div>
+
+                      <span className="rounded-full bg-[#031811] px-2.5 py-0.5 text-xs font-semibold capitalize text-[#a3e635]">
+                        {c.outcome_status}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#22c55e]/15 text-xs">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-[#e7e0d0]/70">Outcome:</span>
+                        {(['recovered', 'partial', 'failed'] as const).map((st) => (
+                          <button
+                            key={st}
+                            onClick={() => handleLogOutcome(c.id, st)}
+                            className={`min-h-[34px] rounded-lg border px-2.5 py-1 capitalize cursor-pointer ${
+                              c.outcome_status === st
+                                ? 'border-[#a3e635] bg-[#22c55e]/20 text-white'
+                                : 'border-[#22c55e]/20 bg-[#031811] text-[#e7e0d0]'
+                            }`}
+                          >
+                            {st}
+                          </button>
+                        ))}
+                      </div>
+
+                      {districtExpert && (
+                        <button
+                          onClick={() => handleEscalate(c.id, districtExpert.id)}
+                          className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-[#22c55e]/30 bg-[#031811] px-3 py-1 text-[#a3e635] cursor-pointer"
+                        >
+                          {c.escalated_expert_id ? (
+                            <>
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              Escalated
+                            </>
+                          ) : (
+                            <>
+                              <UserCheck className="h-3.5 w-3.5" />
+                              Escalate to {districtExpert.name}
+                            </>
+                          )}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        )}
       </div>
-    </div>
+    </PageTransition>
   );
 }

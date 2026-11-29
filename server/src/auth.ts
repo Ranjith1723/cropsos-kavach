@@ -19,9 +19,9 @@ export function verifyPassword(password: string, storedHash: string): boolean {
   return crypto.timingSafeEqual(derived, keyBuf);
 }
 
-export function signToken(userId: number, role: UserRole = 'volunteer'): string {
+export function signToken(userId: number, role: UserRole = 'volunteer', isDemo: boolean = false): string {
   const payload = Buffer.from(
-    JSON.stringify({ sub: userId, role, iat: Date.now() }),
+    JSON.stringify({ sub: userId, role, isDemo, iat: Date.now() }),
     'utf8'
   ).toString('base64url');
   const sig = crypto
@@ -31,7 +31,7 @@ export function signToken(userId: number, role: UserRole = 'volunteer'): string 
   return `${payload}.${sig}`;
 }
 
-export function verifyToken(token: string): { sub: number; role: UserRole } | null {
+export function verifyToken(token: string): { sub: number; role: UserRole; isDemo: boolean } | null {
   const parts = token.split('.');
   if (parts.length !== 2) return null;
   const [payload, sig] = parts;
@@ -47,7 +47,7 @@ export function verifyToken(token: string): { sub: number; role: UserRole } | nu
   try {
     const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
     if (typeof parsed.sub === 'number') {
-      return { sub: parsed.sub, role: parsed.role || 'volunteer' };
+      return { sub: parsed.sub, role: parsed.role || 'volunteer', isDemo: Boolean(parsed.isDemo) };
     }
     return null;
   } catch {
@@ -65,6 +65,7 @@ export function toPublicUser(user: User): PublicUser {
     village: user.village,
     preferred_language: user.preferred_language || 'te',
     consent_given: user.consent_given ?? 1,
+    is_demo: user.is_demo ?? 0,
     created_at: user.created_at,
   };
 }
@@ -72,6 +73,7 @@ export function toPublicUser(user: User): PublicUser {
 export interface AuthedRequest extends Request {
   userId?: number;
   userRole?: UserRole;
+  isDemo?: boolean;
 }
 
 export function requireAuth(req: AuthedRequest, res: Response, next: NextFunction): void {
@@ -88,6 +90,7 @@ export function requireAuth(req: AuthedRequest, res: Response, next: NextFunctio
   }
   req.userId = verified.sub;
   req.userRole = verified.role;
+  req.isDemo = verified.isDemo;
   next();
 }
 

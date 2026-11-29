@@ -110,6 +110,32 @@ export const api = {
 
   getDashboard: () => request<DashboardData>('/api/analytics/dashboard'),
   getCases: () => request<{ cases: CropCase[] }>('/api/cases'),
+  emergencyDiagnose: (payload: {
+    crop_name: string;
+    district: string;
+    weather_condition: string;
+    symptoms: string[];
+    description?: string;
+    photo_data?: string;
+    is_spreading?: boolean;
+    affected_area_acres?: number;
+  }) =>
+    request<{ diagnoses: DiagnosisResult[] }>('/api/emergency/diagnose', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  emergencyReport: (payload: Record<string, unknown>) =>
+    request<{ crop_case: CropCase; diagnosis: DiagnosisResult; tracking_token: string; user: PublicUser }>(
+      '/api/emergency/report',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    ),
+  trackEmergency: (caseCode: string, phone: string) =>
+    request<{ crop_case: CropCase }>(
+      `/api/emergency/track?case_code=${encodeURIComponent(caseCode)}&phone=${encodeURIComponent(phone)}`
+    ),
   diagnose: (payload: {
     crop_name: string;
     district: string;

@@ -41,6 +41,11 @@
   100% { top: 0%; }
 }
 
+@keyframes horizontalScan {
+  0% { left: -15%; }
+  100% { left: 110%; }
+}
+
 .animate-fade-up { animation: fadeUp 0.6s cubic-bezier(0.16, 1, 0.3, 1) both; }
 .stagger-1 { animation-delay: 0.08s; }
 .stagger-2 { animation-delay: 0.16s; }
@@ -50,6 +55,7 @@
 .animate-draw-stroke { animation: drawStroke 2.4s ease-out forwards; }
 .animate-draw-stroke-slow { animation: drawStroke 3.4s ease-out forwards; }
 .animate-scan-line { animation: scanLine 2.4s ease-in-out infinite; }
+.animate-horizontal-scan { animation: horizontalScan 5.5s linear infinite; }
 
 @media (prefers-reduced-motion: reduce) {
   .animate-fade-up,
@@ -58,6 +64,7 @@
   .animate-draw-stroke,
   .animate-draw-stroke-slow,
   .animate-scan-line,
+  .animate-horizontal-scan,
   .animate-ping,
   .animate-pulse {
     animation: none !important;

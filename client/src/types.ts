@@ -10,6 +10,7 @@ export interface PublicUser {
   village: string;
   preferred_language: LangCode;
   consent_given: number;
+  is_demo: number;
   created_at: string;
 }
 
@@ -19,8 +20,9 @@ export type SeverityLevel = 'low' | 'moderate' | 'high' | 'critical';
 export interface CropCase {
   id: number;
   case_code: string;
-  user_id: number;
+  user_id: number | null;
   farmer_name: string;
+  contact_phone: string;
   district: string;
   village: string;
   pincode: string;
@@ -35,6 +37,7 @@ export interface CropCase {
   symptoms: string[];
   description: string;
   photo_data: string;
+  photos: string[];
   predicted_problem_id: string;
   predicted_problem_name: string;
   confidence_score: number;
@@ -48,6 +51,7 @@ export interface CropCase {
   expert_verified: number;
   expert_corrected_problem: string;
   expert_notes: string;
+  is_demo: number;
   created_at: string;
 }
 
@@ -84,6 +88,7 @@ export interface ClaimWithCountdown {
   notes: string;
   status: ClaimStatus;
   submitted_at: string | null;
+  is_demo: number;
   created_at: string;
   hours_remaining: number;
   minutes_remaining: number;
@@ -103,9 +108,13 @@ export interface TreatmentOption {
   ppe_guidance: string;
   source: string;
   last_verified_date: string;
-  evidence_label: 'Field-Validated Outcome' | 'Published ICAR/KVK Guidance';
+  evidence_label: 'Field-Reported Results' | 'Official Published Guidance' | 'Insufficient Evidence';
+  validation_status: 'insufficient_sample' | 'preliminary_field_data' | 'validated_field_data';
   local_success_rate: number | null;
   local_sample_size: number;
+  successful_outcomes: number;
+  unsuccessful_outcomes: number;
+  missing_followups: number;
   global_efficacy: number;
 }
 
@@ -134,6 +143,7 @@ export interface Expert {
   specialty_crops: string;
   phone: string;
   available: number;
+  is_demo: number;
 }
 
 export interface OutbreakAlert {
@@ -159,22 +169,32 @@ export interface StormSurvivalAdvice {
   voice_script: string;
 }
 
+export interface TreatmentLeaderboardEntry {
+  treatment_id: string;
+  treatment_name: string;
+  recorded_cases: number;
+  successful_outcomes: number;
+  unsuccessful_outcomes: number;
+  missing_followups: number;
+  sample_size: number;
+  validation_status: 'insufficient_sample' | 'preliminary_field_data' | 'validated_field_data';
+  success_rate: number | null;
+}
+
 export interface DashboardData {
+  is_demo: boolean;
   summary: {
     total_cases: number;
     validated_outcomes: number;
-    recovery_rate: number;
+    pending_followups: number;
+    needs_expert_review: number;
+    recovery_rate: number | null;
     active_outbreaks: number;
     total_claims: number;
     urgent_72h_claims: number;
     submitted_claims: number;
   };
   outbreaks: OutbreakAlert[];
-  treatment_leaderboard: {
-    treatment_id: string;
-    treatment_name: string;
-    sample_size: number;
-    success_rate: number;
-  }[];
+  treatment_leaderboard: TreatmentLeaderboardEntry[];
   urgent_claims: ClaimWithCountdown[];
 }

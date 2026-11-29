@@ -1,4 +1,5 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
+import { ScanLine, MapPin, ShieldAlert, Stethoscope } from 'lucide-react';
 
 /** SVG Stroke-Drawing Agricultural Field Boundary Animation (respects reduced motion) */
 export function FieldBoundaryAnimation({ className = '' }: { className?: string }) {
@@ -23,8 +24,6 @@ export function FieldBoundaryAnimation({ className = '' }: { className?: string 
         strokeDasharray="1000"
         className="animate-draw-stroke-slow opacity-40"
       />
-      <circle cx="420" cy="110" r="5" fill="#a3e635" className="animate-pulse" />
-      <circle cx="640" cy="95" r="4" fill="#22c55e" className="animate-pulse" />
       <defs>
         <linearGradient id="lf-lime" x1="0" y1="0" x2="800" y2="0" gradientUnits="userSpaceOnUse">
           <stop stopColor="#22c55e" stopOpacity="0.2" />
@@ -33,6 +32,109 @@ export function FieldBoundaryAnimation({ className = '' }: { className?: string 
         </linearGradient>
       </defs>
     </svg>
+  );
+}
+
+const SAMPLE_ZONES = [
+  {
+    id: 'zone-a',
+    x: '24%',
+    y: '48%',
+    title: 'Plot A — Paddy (Flowering)',
+    detail: 'Illustrative example: Leaf tip yellowing flagged for symptom + soil review.',
+    badge: 'CropSOS Triage',
+    icon: Stethoscope,
+  },
+  {
+    id: 'zone-b',
+    x: '56%',
+    y: '34%',
+    title: 'Plot B — Drainage Corridor',
+    detail: 'Illustrative example: Black Cotton soil trench alert before heavy rain.',
+    badge: 'Land & Storm Guide',
+    icon: MapPin,
+  },
+  {
+    id: 'zone-c',
+    x: '78%',
+    y: '62%',
+    title: 'Plot C — Storm-Affected Sector',
+    detail: 'Illustrative example: 72-hour PMFBY calamity documentation workflow.',
+    badge: 'KisanKavach 72h',
+    icon: ShieldAlert,
+  },
+];
+
+/** Signature Living Fields Interactive Scanner Visual (Clearly Marked Illustrative Preview) */
+export function LivingFieldScanner({
+  onSelectFeature,
+}: {
+  onSelectFeature?: (featureId: string) => void;
+}) {
+  const [activeZone, setActiveZone] = useState(SAMPLE_ZONES[0]);
+
+  return (
+    <div className="relative overflow-hidden rounded-3xl border border-[#22c55e]/30 bg-[#062c1e] shadow-2xl">
+      <div className="relative h-64 sm:h-72 w-full overflow-hidden">
+        <img
+          src="/images/hero-farm.jpg"
+          alt="Aerial Indian agricultural fields"
+          className="h-full w-full object-cover opacity-55 transition-transform duration-700 hover:scale-105"
+        />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#031811] via-[#031811]/35 to-transparent" />
+        <FieldBoundaryAnimation className="absolute inset-0 h-full w-full" />
+
+        {/* Horizontal Agricultural Scanning Pulse */}
+        <div className="pointer-events-none absolute inset-y-0 w-24 bg-gradient-to-r from-transparent via-[#a3e635]/20 to-transparent animate-horizontal-scan" />
+
+        {/* Top Label */}
+        <div className="absolute top-3 left-3 right-3 flex flex-wrap items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-[#a3e635]/40 bg-[#031811]/90 px-3 py-1 text-[11px] font-semibold text-[#a3e635]">
+            <ScanLine className="h-3.5 w-3.5" />
+            Living Fields Scanner • Illustrative Preview
+          </span>
+          <span className="rounded-full bg-[#031811]/85 px-2.5 py-1 text-[10px] text-[#e7e0d0]/80">
+            Tap markers to inspect workflow
+          </span>
+        </div>
+
+        {/* Interactive Zone Markers */}
+        {SAMPLE_ZONES.map((zone) => {
+          const isSelected = activeZone.id === zone.id;
+          const Icon = zone.icon;
+          return (
+            <button
+              key={zone.id}
+              type="button"
+              onClick={() => {
+                setActiveZone(zone);
+                onSelectFeature?.(zone.id);
+              }}
+              style={{ left: zone.x, top: zone.y }}
+              className={`absolute -translate-x-1/2 -translate-y-1/2 flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
+                isSelected
+                  ? 'border-[#a3e635] bg-[#22c55e] text-[#031811] scale-105 shadow-lg'
+                  : 'border-[#22c55e]/50 bg-[#031811]/90 text-[#f8f6f0] hover:border-[#a3e635]'
+              }`}
+            >
+              <Icon className="h-3 w-3" />
+              <span className="hidden sm:inline">{zone.badge}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Active Marker Caption Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#22c55e]/20 bg-[#031811]/90 px-5 py-3.5">
+        <div>
+          <p className="text-xs font-bold text-[#a3e635]">{activeZone.title}</p>
+          <p className="text-xs text-[#e7e0d0]/85">{activeZone.detail}</p>
+        </div>
+        <span className="text-[10px] uppercase tracking-wider text-[#e7e0d0]/55">
+          Sample Visualization Only
+        </span>
+      </div>
+    </div>
   );
 }
 
@@ -73,7 +175,7 @@ export function ScanningImage({
   );
 }
 
-/** Animated Plant Visual Metaphor for Recovery Timeline (not objective proof) */
+/** Animated Plant Visual Metaphor for Recovery Timeline */
 export function RecoveryPlant({ stage }: { stage: 'initial' | 'treated' | 'improving' | 'recovered' }) {
   const leafColor =
     stage === 'recovered'
@@ -109,7 +211,7 @@ export function RecoveryPlant({ stage }: { stage: 'initial' | 'treated' | 'impro
         <ellipse cx="40" cy="70" rx="18" ry="4" fill="#22c55e" fillOpacity="0.25" />
       </svg>
       <span className="mt-1 text-[11px] font-medium text-[#e7e0d0] capitalize">
-        Visual Stage: {stage}
+        Illustrative Stage: {stage}
       </span>
     </div>
   );
@@ -133,7 +235,6 @@ export function OutbreakPulse({ severity }: { severity: 'critical' | 'warning' }
   );
 }
 
-/** Consistent Page Transition Wrapper */
 export function PageTransition({ children }: { children: ReactNode }) {
   return <div className="animate-fade-up">{children}</div>;
 }

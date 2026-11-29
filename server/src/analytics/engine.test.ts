@@ -7,73 +7,82 @@ import {
 } from './engine.js';
 import type { CropCase, PmfbyClaim } from '../types.js';
 
+function makeCase(overrides: Partial<CropCase>): CropCase {
+  return {
+    id: 1,
+    case_code: 'CSOS-2026-0001',
+    user_id: 1,
+    farmer_name: 'F1',
+    contact_phone: '',
+    district: 'Guntur',
+    village: 'V1',
+    pincode: '522236',
+    soil_type: 'black_cotton',
+    crop_name: 'Paddy',
+    crop_variety: '',
+    growth_stage: 'Flowering',
+    weather_condition: 'cyclone_rain',
+    symptom_onset_date: '2026-11-26',
+    affected_area_acres: 1.5,
+    is_spreading: 0,
+    symptoms: ['yellow_leaf_tips'],
+    description: '',
+    photo_data: '',
+    photos: [],
+    predicted_problem_id: 'bacterial_leaf_blight',
+    predicted_problem_name: 'Bacterial Leaf Blight',
+    confidence_score: 90,
+    severity_level: 'moderate',
+    severity_reason: '',
+    selected_treatment_id: 'neem_pseudomonas',
+    selected_treatment_name: 'Pseudomonas fluorescens + Field Drainage',
+    outcome_status: 'recovered',
+    outcome_notes: '',
+    escalated_expert_id: null,
+    expert_verified: 0,
+    expert_corrected_problem: '',
+    expert_notes: '',
+    is_demo: 0,
+    created_at: '2026-11-26 10:00:00',
+    ...overrides,
+  };
+}
+
 describe('CropSOS Kavach Analytics Engines', () => {
-  it('ranks treatments by local district validated recovery outcomes', () => {
-    const history: CropCase[] = [
-      {
-        id: 1,
-        user_id: 1,
-        farmer_name: 'F1',
-        district: 'Guntur',
-        village: 'V1',
-        pincode: '522236',
-        soil_type: 'black_cotton',
-        crop_name: 'Paddy',
-        growth_stage: 'Flowering',
-        weather_condition: 'cyclone_rain',
-        symptoms: ['yellow_leaf_tips'],
-        description: '',
-        photo_data: '',
-        predicted_problem_id: 'bacterial_leaf_blight',
-        predicted_problem_name: 'Bacterial Leaf Blight',
-        confidence_score: 90,
-        selected_treatment_id: 'neem_pseudomonas',
-        selected_treatment_name: 'Pseudomonas fluorescens + Field Drainage',
-        outcome_status: 'recovered',
-        outcome_notes: '',
-        escalated_expert_id: null,
-        created_at: '2026-11-26 10:00:00',
-      },
-      {
-        id: 2,
-        user_id: 1,
-        farmer_name: 'F2',
-        district: 'Guntur',
-        village: 'V2',
-        pincode: '522236',
-        soil_type: 'black_cotton',
-        crop_name: 'Paddy',
-        growth_stage: 'Flowering',
-        weather_condition: 'cyclone_rain',
-        symptoms: ['yellow_leaf_tips'],
-        description: '',
-        photo_data: '',
-        predicted_problem_id: 'bacterial_leaf_blight',
-        predicted_problem_name: 'Bacterial Leaf Blight',
-        confidence_score: 90,
-        selected_treatment_id: 'copper_streptocycline',
-        selected_treatment_name: 'Copper Oxychloride + Streptocycline Spray',
-        outcome_status: 'failed',
-        outcome_notes: '',
-        escalated_expert_id: null,
-        created_at: '2026-11-27 10:00:00',
-      },
+  it('withholds efficacy % when sample size < 5 and reports preliminary stats when sample >= 5', () => {
+    const smallHistory: CropCase[] = [
+      makeCase({ id: 1, selected_treatment_id: 'neem_pseudomonas', outcome_status: 'recovered' }),
     ];
 
-    const results = diagnoseCropProblem(
+    const smallRes = diagnoseCropProblem(
       {
         crop_name: 'Paddy',
         district: 'Guntur',
         weather_condition: 'cyclone_rain',
         symptoms: ['yellow_leaf_tips', 'water_soaked_lesions'],
       },
-      history
+      smallHistory
     );
+    const smallTr = smallRes[0].treatments.find((t) => t.id === 'neem_pseudomonas')!;
+    expect(smallTr.validation_status).toBe('insufficient_sample');
+    expect(smallTr.local_success_rate).toBeNull();
+    expect(smallTr.successful_outcomes).toBe(1);
 
-    expect(results[0].problem_id).toBe('bacterial_leaf_blight');
-    // Since neem_pseudomonas had 100% local success and copper_streptocycline had 0% in Guntur:
-    expect(results[0].treatments[0].id).toBe('neem_pseudomonas');
-    expect(results[0].treatments[0].local_success_rate).toBe(100);
+    const fiveHistory: CropCase[] = [1, 2, 3, 4, 5].map((id) =>
+      makeCase({ id, farmer_name: `Farmer ${id}`, selected_treatment_id: 'neem_pseudomonas', outcome_status: 'recovered' })
+    );
+    const largerRes = diagnoseCropProblem(
+      {
+        crop_name: 'Paddy',
+        district: 'Guntur',
+        weather_condition: 'cyclone_rain',
+        symptoms: ['yellow_leaf_tips', 'water_soaked_lesions'],
+      },
+      fiveHistory
+    );
+    expect(largerRes[0].treatments[0].id).toBe('neem_pseudomonas');
+    expect(largerRes[0].treatments[0].validation_status).toBe('preliminary_field_data');
+    expect(largerRes[0].treatments[0].local_success_rate).toBe(100);
   });
 
   it('computes 72-hour PMFBY countdowns and urgency tiers accurately', () => {
@@ -88,7 +97,7 @@ describe('CropSOS Kavach Analytics Engines', () => {
         pincode: '522236',
         crop_name: 'Paddy',
         calamity_type: 'cyclone',
-        calamity_timestamp: new Date(now - 65 * 60 * 60 * 1000).toISOString(), // 7h left
+        calamity_timestamp: new Date(now - 65 * 60 * 60 * 1000).toISOString(),
         survey_number: 'SY-1',
         policy_number: 'P1',
         affected_acres: 2,
@@ -98,6 +107,7 @@ describe('CropSOS Kavach Analytics Engines', () => {
         notes: '',
         status: 'draft',
         submitted_at: null,
+        is_demo: 0,
         created_at: '',
       },
     ];
@@ -107,41 +117,21 @@ describe('CropSOS Kavach Analytics Engines', () => {
     expect(res[0].urgency_tier).toBe('critical');
   });
 
-  it('detects micro-outbreak clusters and includes soil-specific storm advice', () => {
+  it('deduplicates farmer reports in outbreaks and includes soil-specific storm advice', () => {
     const now = new Date('2026-11-29T10:00:00Z').getTime();
-    const cases: CropCase[] = [1, 2, 3].map((id) => ({
-      id,
-      user_id: 1,
-      farmer_name: `F${id}`,
-      district: 'Guntur',
-      village: 'V1',
-      pincode: '522236',
-      soil_type: 'black_cotton',
-      crop_name: 'Paddy',
-      growth_stage: 'Flowering',
-      weather_condition: 'cyclone_rain',
-      symptoms: ['yellow_leaf_tips'],
-      description: '',
-      photo_data: '',
-      predicted_problem_id: 'bacterial_leaf_blight',
-      predicted_problem_name: 'Bacterial Leaf Blight',
-      confidence_score: 90,
-      selected_treatment_id: 'neem_pseudomonas',
-      selected_treatment_name: 'Pseudomonas',
-      outcome_status: 'pending',
-      outcome_notes: '',
-      escalated_expert_id: null,
-      created_at: '2026-11-28 10:00:00',
-    }));
+    const cases: CropCase[] = [
+      makeCase({ id: 1, farmer_name: 'SameFarmer', village: 'V1', created_at: '2026-11-28 10:00:00' }),
+      makeCase({ id: 2, farmer_name: 'SameFarmer', village: 'V1', created_at: '2026-11-28 11:00:00' }),
+      makeCase({ id: 3, farmer_name: 'OtherFarmer', village: 'V1', created_at: '2026-11-28 12:00:00' }),
+    ];
 
     const outbreaks = detectOutbreaks(cases, now);
     expect(outbreaks).toHaveLength(1);
-    expect(outbreaks[0].severity).toBe('critical');
-    expect(outbreaks[0].case_count).toBe(3);
+    expect(outbreaks[0].case_count).toBe(2); // Deduplicated SameFarmer!
+    expect(outbreaks[0].status).toBe('suspected_cluster');
 
     const advice = getStormSurvivalAdvice('Paddy', 'Flowering', 'cyclone', 'black_cotton');
     expect(advice.steps.some((s) => s.includes('Black Cotton Soil'))).toBe(true);
-    expect(advice.voice_script).toContain('Step 1:');
   });
 
   it('flags unsupported crops as uncertain rather than fabricating a diagnosis', () => {

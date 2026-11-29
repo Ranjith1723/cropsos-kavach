@@ -316,34 +316,61 @@ function computeTreatmentLocalStats(
   treatmentId: string,
   district: string,
   historicalCases: CropCase[]
-): { local_success_rate: number | null; local_sample_size: number } {
-  const districtMatches = historicalCases.filter(
+): {
+  local_success_rate: number | null;
+  local_sample_size: number;
+  successful_outcomes: number;
+  unsuccessful_outcomes: number;
+  missing_followups: number;
+  validation_status: 'insufficient_sample' | 'preliminary_field_data' | 'validated_field_data';
+} {
+  const districtAll = historicalCases.filter(
     (c) =>
       c.selected_treatment_id === treatmentId &&
-      c.district.toLowerCase() === district.toLowerCase() &&
-      c.outcome_status !== 'pending'
+      c.district.toLowerCase() === district.toLowerCase()
   );
 
-  const pool =
-    districtMatches.length > 0
-      ? districtMatches
-      : historicalCases.filter(
-          (c) => c.selected_treatment_id === treatmentId && c.outcome_status !== 'pending'
-        );
+  const allMatching =
+    districtAll.length > 0
+      ? districtAll
+      : historicalCases.filter((c) => c.selected_treatment_id === treatmentId);
 
-  if (pool.length === 0) {
-    return { local_success_rate: null, local_sample_size: 0 };
+  const missingFollowups = allMatching.filter((c) => c.outcome_status === 'pending').length;
+  const resolved = allMatching.filter((c) => c.outcome_status !== 'pending');
+  const successful = resolved.filter((c) => c.outcome_status === 'recovered').length;
+  const unsuccessful = resolved.filter((c) => c.outcome_status === 'failed').length;
+
+  const validationStatus: 'insufficient_sample' | 'preliminary_field_data' | 'validated_field_data' =
+    resolved.length >= 20
+      ? 'validated_field_data'
+      : resolved.length >= 5
+        ? 'preliminary_field_data'
+        : 'insufficient_sample';
+
+  if (resolved.length === 0) {
+    return {
+      local_success_rate: null,
+      local_sample_size: 0,
+      successful_outcomes: 0,
+      unsuccessful_outcomes: 0,
+      missing_followups: missingFollowups,
+      validation_status: 'insufficient_sample',
+    };
   }
 
   let scoreSum = 0;
-  for (const c of pool) {
+  for (const c of resolved) {
     if (c.outcome_status === 'recovered') scoreSum += 1;
     else if (c.outcome_status === 'partial') scoreSum += 0.5;
   }
 
   return {
-    local_success_rate: Math.round((scoreSum / pool.length) * 100),
-    local_sample_size: pool.length,
+    local_success_rate: resolved.length >= 5 ? Math.round((scoreSum / resolved.length) * 100) : null,
+    local_sample_size: resolved.length,
+    successful_outcomes: successful,
+    unsuccessful_outcomes: unsuccessful,
+    missing_followups: missingFollowups,
+    validation_status: validationStatus,
   };
 }
 
@@ -455,11 +482,18 @@ export function diagnoseCropProblem(
         return {
           ...tr,
           evidence_label:
-            stats.local_sample_size > 0
-              ? ('Field-Validated Outcome' as const)
-              : ('Published ICAR/KVK Guidance' as const),
+            stats.validation_status === 'validated_field_data' ||
+            stats.validation_status === 'preliminary_field_data'
+              ? ('Field-Reported Results' as const)
+              : stats.local_sample_size > 0
+                ? ('Insufficient Evidence' as const)
+                : ('Official Published Guidance' as const),
+          validation_status: stats.validation_status,
           local_success_rate: stats.local_success_rate,
           local_sample_size: stats.local_sample_size,
+          successful_outcomes: stats.successful_outcomes,
+          unsuccessful_outcomes: stats.unsuccessful_outcomes,
+          missing_followups: stats.missing_followups,
         };
       })
       .sort((a, b) => {

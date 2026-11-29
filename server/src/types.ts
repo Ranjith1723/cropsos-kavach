@@ -10,6 +10,7 @@ export interface User {
   village: string;
   preferred_language: 'te' | 'en' | 'hi';
   consent_given: number;
+  is_demo: number;
   created_at: string;
 }
 
@@ -22,6 +23,7 @@ export interface PublicUser {
   village: string;
   preferred_language: 'te' | 'en' | 'hi';
   consent_given: number;
+  is_demo: number;
   created_at: string;
 }
 
@@ -32,8 +34,9 @@ export type SeverityLevel = 'low' | 'moderate' | 'high' | 'critical';
 export interface CropCase {
   id: number;
   case_code: string;
-  user_id: number;
+  user_id: number | null;
   farmer_name: string;
+  contact_phone: string;
   district: string;
   village: string;
   pincode: string;
@@ -48,6 +51,7 @@ export interface CropCase {
   symptoms: string[];
   description: string;
   photo_data: string;
+  photos: string[];
   predicted_problem_id: string;
   predicted_problem_name: string;
   confidence_score: number;
@@ -61,6 +65,7 @@ export interface CropCase {
   expert_verified: number;
   expert_corrected_problem: string;
   expert_notes: string;
+  is_demo: number;
   created_at: string;
 }
 
@@ -108,6 +113,7 @@ export interface PmfbyClaim {
   notes: string;
   status: ClaimStatus;
   submitted_at: string | null;
+  is_demo: number;
   created_at: string;
 }
 
@@ -120,6 +126,7 @@ export interface Expert {
   specialty_crops: string;
   phone: string;
   available: number;
+  is_demo: number;
 }
 
 export interface TreatmentOption {
@@ -134,9 +141,13 @@ export interface TreatmentOption {
   ppe_guidance: string;
   source: string;
   last_verified_date: string;
-  evidence_label: 'Field-Validated Outcome' | 'Published ICAR/KVK Guidance';
+  evidence_label: 'Field-Reported Results' | 'Official Published Guidance' | 'Insufficient Evidence';
+  validation_status: 'insufficient_sample' | 'preliminary_field_data' | 'validated_field_data';
   local_success_rate: number | null;
   local_sample_size: number;
+  successful_outcomes: number;
+  unsuccessful_outcomes: number;
+  missing_followups: number;
   global_efficacy: number;
 }
 

@@ -139,16 +139,29 @@ export function createDatabase(dbPath: string): DatabaseSync {
   // Safe non-destructive migrations for existing databases
   ensureColumn(db, 'users', 'preferred_language', "TEXT NOT NULL DEFAULT 'te'");
   ensureColumn(db, 'users', 'consent_given', 'INTEGER NOT NULL DEFAULT 1');
+  ensureColumn(db, 'users', 'is_demo', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn(db, 'experts', 'is_demo', 'INTEGER NOT NULL DEFAULT 1');
   ensureColumn(db, 'crop_cases', 'case_code', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, 'crop_cases', 'contact_phone', "TEXT NOT NULL DEFAULT ''");
   ensureColumn(db, 'crop_cases', 'crop_variety', "TEXT NOT NULL DEFAULT ''");
   ensureColumn(db, 'crop_cases', 'symptom_onset_date', "TEXT NOT NULL DEFAULT ''");
   ensureColumn(db, 'crop_cases', 'affected_area_acres', 'REAL NOT NULL DEFAULT 1.0');
   ensureColumn(db, 'crop_cases', 'is_spreading', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn(db, 'crop_cases', 'photos_json', "TEXT NOT NULL DEFAULT '[]'");
   ensureColumn(db, 'crop_cases', 'severity_level', "TEXT NOT NULL DEFAULT 'moderate'");
   ensureColumn(db, 'crop_cases', 'severity_reason', "TEXT NOT NULL DEFAULT ''");
   ensureColumn(db, 'crop_cases', 'expert_verified', 'INTEGER NOT NULL DEFAULT 0');
   ensureColumn(db, 'crop_cases', 'expert_corrected_problem', "TEXT NOT NULL DEFAULT ''");
   ensureColumn(db, 'crop_cases', 'expert_notes', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, 'crop_cases', 'is_demo', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn(db, 'pmfby_claims', 'is_demo', 'INTEGER NOT NULL DEFAULT 0');
+
+  // Ensure seeded demo records are flagged is_demo = 1 without touching real data
+  db.exec(`
+    UPDATE users SET is_demo = 1 WHERE email = 'demo@cropsos.in';
+    UPDATE crop_cases SET is_demo = 1 WHERE user_id IN (SELECT id FROM users WHERE is_demo = 1);
+    UPDATE pmfby_claims SET is_demo = 1 WHERE user_id IN (SELECT id FROM users WHERE is_demo = 1);
+  `);
 
   return db;
 }
