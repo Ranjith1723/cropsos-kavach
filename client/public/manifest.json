@@ -1,0 +1,9 @@
+{
+  "name": "CropSOS Kavach",
+  "short_name": "CropSOS",
+  "description": "India's Crop Emergency & Intelligence Network",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#031811",
+  "theme_color": "#062c1e"
+}

@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import type { Request, Response, NextFunction } from 'express';
-import type { PublicUser, User } from './types.js';
+import type { PublicUser, User, UserRole } from './types.js';
 
 const TOKEN_SECRET = process.env.JWT_SECRET || 'cropsos-kavach-dev-secret';
 
@@ -19,9 +19,9 @@ export function verifyPassword(password: string, storedHash: string): boolean {
   return crypto.timingSafeEqual(derived, keyBuf);
 }
 
-export function signToken(userId: number): string {
+export function signToken(userId: number, role: UserRole = 'volunteer'): string {
   const payload = Buffer.from(
-    JSON.stringify({ sub: userId, iat: Date.now() }),
+    JSON.stringify({ sub: userId, role, iat: Date.now() }),
     'utf8'
   ).toString('base64url');
   const sig = crypto
@@ -31,7 +31,7 @@ export function signToken(userId: number): string {
   return `${payload}.${sig}`;
 }
 
-export function verifyToken(token: string): { sub: number } | null {
+export function verifyToken(token: string): { sub: number; role: UserRole } | null {
   const parts = token.split('.');
   if (parts.length !== 2) return null;
   const [payload, sig] = parts;
@@ -47,7 +47,7 @@ export function verifyToken(token: string): { sub: number } | null {
   try {
     const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
     if (typeof parsed.sub === 'number') {
-      return { sub: parsed.sub };
+      return { sub: parsed.sub, role: parsed.role || 'volunteer' };
     }
     return null;
   } catch {
@@ -63,12 +63,15 @@ export function toPublicUser(user: User): PublicUser {
     role: user.role,
     district: user.district,
     village: user.village,
+    preferred_language: user.preferred_language || 'te',
+    consent_given: user.consent_given ?? 1,
     created_at: user.created_at,
   };
 }
 
 export interface AuthedRequest extends Request {
   userId?: number;
+  userRole?: UserRole;
 }
 
 export function requireAuth(req: AuthedRequest, res: Response, next: NextFunction): void {
@@ -84,5 +87,26 @@ export function requireAuth(req: AuthedRequest, res: Response, next: NextFunctio
     return;
   }
   req.userId = verified.sub;
+  req.userRole = verified.role;
   next();
+}
+
+export function createRateLimiter(maxRequests: number, windowMs: number) {
+  const buckets = new Map<string, { count: number; resetAt: number }>();
+  return (req: Request, res: Response, next: NextFunction): void => {
+    const key = req.ip || 'global';
+    const now = Date.now();
+    const entry = buckets.get(key);
+    if (!entry || now > entry.resetAt) {
+      buckets.set(key, { count: 1, resetAt: now + windowMs });
+      next();
+      return;
+    }
+    if (entry.count >= maxRequests) {
+      res.status(429).json({ error: 'Too many requests. Please try again shortly.' });
+      return;
+    }
+    entry.count += 1;
+    next();
+  };
 }

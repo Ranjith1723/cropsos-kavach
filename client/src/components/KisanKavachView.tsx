@@ -156,21 +156,42 @@ export function KisanKavachView({ claims, defaultDistrict, defaultVillage, onRef
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-bold text-white">
-            KisanKavach: Storm Survival &amp; 72-Hour PMFBY Claim Helper
+          <h2 className="text-xl font-bold text-[#f8f6f0]">
+            KisanKavach: Storm Survival &amp; 72-Hour PMFBY Documentation Helper
           </h2>
-          <p className="text-sm text-slate-400">
-            Immediate crop-stage protection before cyclones/rain &amp; live 72-hour PMFBY insurance claim tracking
+          <p className="text-sm text-[#e7e0d0]/75">
+            Immediate crop-stage protection before cyclones/rain &amp; 72-hour PMFBY loss documentation
           </p>
         </div>
 
         <button
           onClick={() => setShowClaimForm((v) => !v)}
-          className="inline-flex items-center gap-2 rounded-xl bg-amber-600 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-500 cursor-pointer"
+          className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-4 py-2 text-sm font-bold text-[#031811] hover:bg-amber-400 cursor-pointer"
         >
           <Clock className="h-4 w-4" />
           New 72h PMFBY Claim
         </button>
+      </div>
+
+      {/* PMFBY Compliance & Checklist Card */}
+      <div className="rounded-2xl border border-amber-500/30 bg-[#062c1e]/80 p-4 text-xs space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="font-bold text-amber-300">
+            PMFBY Localized Calamity Documentation Checklist (Source: PMFBY Operational Guidelines • Verified 2026-10-15)
+          </span>
+          <span className="rounded-full bg-[#031811] px-2.5 py-0.5 text-[11px] text-[#e7e0d0]/75">
+            Documentation Assistant Only
+          </span>
+        </div>
+        <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 text-[#e7e0d0]/85">
+          <span>✓ Report localized calamity within 72 hours of event</span>
+          <span>✓ Timestamped Before/After field damage photographs</span>
+          <span>✓ Land Survey / Khasra Number &amp; PMFBY Policy ID</span>
+          <span>✓ Submit via PMFBY Portal, Crop Insurance App, or CSC</span>
+        </div>
+        <p className="text-[11px] text-amber-200/80 pt-1 border-t border-amber-500/20">
+          Disclaimer: CropSOS Kavach is an independent documentation helper—not an authorised insurer or government agency—and cannot guarantee claim eligibility or approval.
+        </p>
       </div>
 
       {/* Storm Survival Advisor */}

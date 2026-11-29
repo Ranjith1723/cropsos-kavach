@@ -1,16 +1,19 @@
 import type {
   CalamityType,
+  CaseFollowup,
   ClaimWithCountdown,
   CropCase,
   DashboardData,
   DiagnosisResult,
   Expert,
+  LangCode,
   OutcomeStatus,
   PublicUser,
   StormSurvivalAdvice,
 } from './types';
 
 const TOKEN_KEY = 'cropsos_kavach_token';
+const OFFLINE_QUEUE_KEY = 'cropsos_offline_queue';
 
 export function getStoredToken(): string | null {
   return localStorage.getItem(TOKEN_KEY);
@@ -21,13 +24,44 @@ export function setStoredToken(token: string | null): void {
   else localStorage.removeItem(TOKEN_KEY);
 }
 
-export function speakText(text: string): void {
+export function speakText(text: string, lang: LangCode = 'en'): void {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
   window.speechSynthesis.cancel();
   const utter = new SpeechSynthesisUtterance(text);
-  utter.lang = 'en-IN';
+  utter.lang = lang === 'te' ? 'te-IN' : lang === 'hi' ? 'hi-IN' : 'en-IN';
   utter.rate = 0.92;
   window.speechSynthesis.speak(utter);
+}
+
+export interface OfflineQueuedItem {
+  id: string;
+  kind: 'case' | 'claim';
+  payload: Record<string, unknown>;
+  createdAt: string;
+}
+
+export function getOfflineQueue(): OfflineQueuedItem[] {
+  try {
+    const raw = localStorage.getItem(OFFLINE_QUEUE_KEY);
+    return raw ? (JSON.parse(raw) as OfflineQueuedItem[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function enqueueOfflineItem(kind: 'case' | 'claim', payload: Record<string, unknown>): void {
+  const queue = getOfflineQueue();
+  queue.push({
+    id: `offline-${Date.now()}`,
+    kind,
+    payload,
+    createdAt: new Date().toISOString(),
+  });
+  localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(queue));
+}
+
+export function setOfflineQueue(items: OfflineQueuedItem[]): void {
+  localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(items));
 }
 
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
@@ -60,12 +94,19 @@ export const api = {
     role: string;
     district: string;
     village: string;
+    preferred_language?: LangCode;
+    consent_given?: boolean;
   }) =>
     request<{ token: string; user: PublicUser }>('/api/auth/register', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
   getMe: () => request<{ user: PublicUser }>('/api/auth/me'),
+  updatePreferences: (payload: { preferred_language?: LangCode; consent_given?: boolean }) =>
+    request<{ user: PublicUser }>('/api/auth/preferences', {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
 
   getDashboard: () => request<DashboardData>('/api/analytics/dashboard'),
   getCases: () => request<{ cases: CropCase[] }>('/api/cases'),
@@ -75,25 +116,15 @@ export const api = {
     weather_condition: string;
     symptoms: string[];
     description?: string;
+    photo_data?: string;
+    is_spreading?: boolean;
+    affected_area_acres?: number;
   }) =>
     request<{ diagnoses: DiagnosisResult[] }>('/api/cases/diagnose', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
-  createCase: (payload: {
-    farmer_name: string;
-    district: string;
-    village: string;
-    pincode: string;
-    crop_name: string;
-    growth_stage: string;
-    weather_condition: string;
-    symptoms: string[];
-    description: string;
-    photo_data: string;
-    selected_treatment_id: string;
-    selected_treatment_name: string;
-  }) =>
+  createCase: (payload: Record<string, unknown>) =>
     request<{ crop_case: CropCase; diagnosis: DiagnosisResult }>('/api/cases', {
       method: 'POST',
       body: JSON.stringify(payload),
@@ -108,6 +139,27 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify({ expert_id }),
     }),
+  expertReviewCase: (id: number, corrected_problem: string, expert_notes: string) =>
+    request<{ crop_case: CropCase }>(`/api/cases/${id}/expert-review`, {
+      method: 'PATCH',
+      body: JSON.stringify({ corrected_problem, expert_notes }),
+    }),
+
+  getFollowups: (caseId: number) =>
+    request<{ followups: CaseFollowup[] }>(`/api/cases/${caseId}/followups`),
+  addFollowup: (
+    caseId: number,
+    payload: {
+      followup_day: number;
+      condition_status: 'improved' | 'same' | 'worsened' | 'recovered';
+      observations: string;
+      photo_data?: string;
+    }
+  ) =>
+    request<{ followup: CaseFollowup }>(`/api/cases/${caseId}/followups`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 
   getStormAdvice: (payload: {
     crop_name: string;
@@ -120,22 +172,7 @@ export const api = {
       body: JSON.stringify(payload),
     }),
   getClaims: () => request<{ claims: ClaimWithCountdown[] }>('/api/claims'),
-  createClaim: (payload: {
-    farmer_name: string;
-    district: string;
-    village: string;
-    pincode: string;
-    crop_name: string;
-    calamity_type: CalamityType;
-    calamity_timestamp: string;
-    survey_number: string;
-    policy_number: string;
-    affected_acres: number;
-    estimated_loss_pct: number;
-    before_photo: string;
-    after_photo: string;
-    notes: string;
-  }) =>
+  createClaim: (payload: Record<string, unknown>) =>
     request<{ claim: ClaimWithCountdown }>('/api/claims', {
       method: 'POST',
       body: JSON.stringify(payload),

@@ -2,14 +2,16 @@
 
 @layer base {
   body {
-    font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-family: "Plus Jakarta Sans", "Noto Sans Telugu", ui-sans-serif, system-ui, sans-serif;
+    background-color: #031811;
+    color: #f8f6f0;
   }
 }
 
 @keyframes fadeUp {
   from {
     opacity: 0;
-    transform: translateY(22px) scale(0.98);
+    transform: translateY(20px) scale(0.985);
   }
   to {
     opacity: 1;
@@ -18,56 +20,47 @@
 }
 
 @keyframes floatSlow {
-  0%, 100% {
-    transform: translateY(0px);
-  }
-  50% {
-    transform: translateY(-7px);
-  }
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-7px); }
 }
 
 @keyframes pulseRing {
-  0% {
-    transform: scale(0.95);
-    box-shadow: 0 0 0 0 rgba(244, 63, 94, 0.55);
-  }
-  70% {
-    transform: scale(1);
-    box-shadow: 0 0 0 10px rgba(244, 63, 94, 0);
-  }
-  100% {
-    transform: scale(0.95);
-    box-shadow: 0 0 0 0 rgba(244, 63, 94, 0);
-  }
+  0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(251, 113, 133, 0.55); }
+  70% { transform: scale(1); box-shadow: 0 0 0 10px rgba(251, 113, 133, 0); }
+  100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(251, 113, 133, 0); }
 }
 
-@keyframes gradientShift {
-  0%, 100% {
-    background-position: 0% 50%;
-  }
-  50% {
-    background-position: 100% 50%;
-  }
+@keyframes drawStroke {
+  from { stroke-dashoffset: 1000; }
+  to { stroke-dashoffset: 0; }
 }
 
-.animate-fade-up {
-  animation: fadeUp 0.65s cubic-bezier(0.16, 1, 0.3, 1) both;
+@keyframes scanLine {
+  0% { top: 0%; }
+  50% { top: 96%; }
+  100% { top: 0%; }
 }
 
+.animate-fade-up { animation: fadeUp 0.6s cubic-bezier(0.16, 1, 0.3, 1) both; }
 .stagger-1 { animation-delay: 0.08s; }
-.stagger-2 { animation-delay: 0.18s; }
-.stagger-3 { animation-delay: 0.28s; }
-.stagger-4 { animation-delay: 0.38s; }
+.stagger-2 { animation-delay: 0.16s; }
+.stagger-3 { animation-delay: 0.24s; }
+.animate-float-slow { animation: floatSlow 4s ease-in-out infinite; }
+.animate-pulse-ring { animation: pulseRing 2.2s infinite; }
+.animate-draw-stroke { animation: drawStroke 2.4s ease-out forwards; }
+.animate-draw-stroke-slow { animation: drawStroke 3.4s ease-out forwards; }
+.animate-scan-line { animation: scanLine 2.4s ease-in-out infinite; }
 
-.animate-float-slow {
-  animation: floatSlow 4s ease-in-out infinite;
-}
-
-.animate-pulse-ring {
-  animation: pulseRing 2.2s infinite;
-}
-
-.animate-gradient-text {
-  background-size: 200% 200%;
-  animation: gradientShift 5s ease infinite;
+@media (prefers-reduced-motion: reduce) {
+  .animate-fade-up,
+  .animate-float-slow,
+  .animate-pulse-ring,
+  .animate-draw-stroke,
+  .animate-draw-stroke-slow,
+  .animate-scan-line,
+  .animate-ping,
+  .animate-pulse {
+    animation: none !important;
+    transition: none !important;
+  }
 }

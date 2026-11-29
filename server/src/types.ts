@@ -1,4 +1,4 @@
-export type UserRole = 'farmer' | 'volunteer' | 'expert';
+export type UserRole = 'farmer' | 'volunteer' | 'expert' | 'admin';
 
 export interface User {
   id: number;
@@ -8,6 +8,8 @@ export interface User {
   role: UserRole;
   district: string;
   village: string;
+  preferred_language: 'te' | 'en' | 'hi';
+  consent_given: number;
   created_at: string;
 }
 
@@ -18,14 +20,18 @@ export interface PublicUser {
   role: UserRole;
   district: string;
   village: string;
+  preferred_language: 'te' | 'en' | 'hi';
+  consent_given: number;
   created_at: string;
 }
 
 export type OutcomeStatus = 'pending' | 'recovered' | 'partial' | 'failed';
 export type SoilType = 'black_cotton' | 'alluvial' | 'red_loamy' | 'coastal_saline' | 'sandy_loam';
+export type SeverityLevel = 'low' | 'moderate' | 'high' | 'critical';
 
 export interface CropCase {
   id: number;
+  case_code: string;
   user_id: number;
   farmer_name: string;
   district: string;
@@ -33,19 +39,50 @@ export interface CropCase {
   pincode: string;
   soil_type: SoilType;
   crop_name: string;
+  crop_variety: string;
   growth_stage: string;
   weather_condition: string;
+  symptom_onset_date: string;
+  affected_area_acres: number;
+  is_spreading: number;
   symptoms: string[];
   description: string;
   photo_data: string;
   predicted_problem_id: string;
   predicted_problem_name: string;
   confidence_score: number;
+  severity_level: SeverityLevel;
+  severity_reason: string;
   selected_treatment_id: string;
   selected_treatment_name: string;
   outcome_status: OutcomeStatus;
   outcome_notes: string;
   escalated_expert_id: number | null;
+  expert_verified: number;
+  expert_corrected_problem: string;
+  expert_notes: string;
+  created_at: string;
+}
+
+export interface CaseFollowup {
+  id: number;
+  case_id: number;
+  user_id: number;
+  followup_day: number;
+  condition_status: 'improved' | 'same' | 'worsened' | 'recovered';
+  observations: string;
+  photo_data: string;
+  created_at: string;
+}
+
+export interface AuditLog {
+  id: number;
+  actor_user_id: number;
+  actor_role: string;
+  action: string;
+  entity_type: string;
+  entity_id: number;
+  details: string;
   created_at: string;
 }
 
@@ -92,7 +129,13 @@ export interface TreatmentOption {
   cost_per_acre_inr: number;
   phi_days: number;
   dosage: string;
-  local_success_rate: number | null; // 0..100 or null if no local data yet
+  application_method: string;
+  precautions: string;
+  ppe_guidance: string;
+  source: string;
+  last_verified_date: string;
+  evidence_label: 'Field-Validated Outcome' | 'Published ICAR/KVK Guidance';
+  local_success_rate: number | null;
   local_sample_size: number;
   global_efficacy: number;
 }
@@ -101,8 +144,13 @@ export interface DiagnosisResult {
   problem_id: string;
   problem_name: string;
   category: string;
-  severity: 'high' | 'medium' | 'low';
+  severity: SeverityLevel;
+  severity_reason: string;
   confidence_score: number;
+  uncertainty_level: 'high_confidence' | 'moderate_uncertainty' | 'low_confidence' | 'unsupported';
+  uncertainty_note: string;
+  image_quality_note: string;
+  alternative_possibilities: string[];
   summary: string;
   preventive_steps: string[];
   treatments: TreatmentOption[];
@@ -122,7 +170,9 @@ export interface OutbreakAlert {
   problem_name: string;
   crop_name: string;
   case_count: number;
+  verified_count: number;
   latest_case_date: string;
+  status: 'expert_confirmed' | 'suspected_cluster';
   severity: 'critical' | 'warning';
 }
 

@@ -3,6 +3,7 @@ import cors from 'cors';
 import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
 import {
+  createRateLimiter,
   hashPassword,
   requireAuth,
   signToken,
@@ -16,7 +17,7 @@ import {
   diagnoseCropProblem,
   getStormSurvivalAdvice,
 } from './analytics/engine.js';
-import type { CropCase, Expert, PmfbyClaim, User } from './types.js';
+import type { AuditLog, CaseFollowup, CropCase, Expert, PmfbyClaim, User } from './types.js';
 
 interface RawCropCaseRow extends Omit<CropCase, 'symptoms'> {
   symptoms_json: string;
@@ -30,21 +31,47 @@ function parseCaseRow(row: RawCropCaseRow): CropCase {
     symptoms = [];
   }
   const { symptoms_json: _ignore, ...rest } = row;
-  return { ...rest, symptoms };
+  return {
+    ...rest,
+    case_code: rest.case_code || `CSOS-${String(rest.id).padStart(4, '0')}`,
+    symptoms,
+  };
+}
+
+function writeAuditLog(
+  db: DatabaseSync,
+  actorUserId: number,
+  actorRole: string,
+  action: string,
+  entityType: string,
+  entityId: number,
+  details: string
+): void {
+  db.prepare(
+    `INSERT INTO audit_logs (actor_user_id, actor_role, action, entity_type, entity_id, details)
+     VALUES (?, ?, ?, ?, ?, ?)`
+  ).run(actorUserId, actorRole, action, entityType, entityId, details);
 }
 
 const registerSchema = z.object({
   name: z.string().min(2).max(80),
   email: z.string().email(),
   password: z.string().min(6).max(128),
-  role: z.enum(['farmer', 'volunteer', 'expert']).default('volunteer'),
+  role: z.enum(['farmer', 'volunteer', 'expert', 'admin']).default('volunteer'),
   district: z.string().min(2).max(60).default('Guntur'),
   village: z.string().min(2).max(60).default('Tadikonda'),
+  preferred_language: z.enum(['te', 'en', 'hi']).default('te'),
+  consent_given: z.boolean().default(true),
 });
 
 const loginSchema = z.object({
   email: z.string().email(),
   password: z.string().min(1),
+});
+
+const preferencesSchema = z.object({
+  preferred_language: z.enum(['te', 'en', 'hi']).optional(),
+  consent_given: z.boolean().optional(),
 });
 
 const diagnoseSchema = z.object({
@@ -53,6 +80,9 @@ const diagnoseSchema = z.object({
   weather_condition: z.string().default('heavy_rain'),
   symptoms: z.array(z.string()).default([]),
   description: z.string().default(''),
+  photo_data: z.string().default(''),
+  is_spreading: z.boolean().optional(),
+  affected_area_acres: z.number().min(0.1).max(500).optional(),
 });
 
 const createCaseSchema = z.object({
@@ -62,8 +92,12 @@ const createCaseSchema = z.object({
   pincode: z.string().min(4).max(10),
   soil_type: z.enum(['black_cotton', 'alluvial', 'red_loamy', 'coastal_saline', 'sandy_loam']).default('alluvial'),
   crop_name: z.string().min(1).max(60),
+  crop_variety: z.string().max(60).default(''),
   growth_stage: z.string().min(1).max(60),
   weather_condition: z.string().min(1).max(40),
+  symptom_onset_date: z.string().max(20).default(''),
+  affected_area_acres: z.number().min(0.1).max(500).default(1.0),
+  is_spreading: z.boolean().default(false),
   symptoms: z.array(z.string()).default([]),
   description: z.string().max(1000).default(''),
   photo_data: z.string().max(4_000_000).default(''),
@@ -76,8 +110,20 @@ const outcomeSchema = z.object({
   outcome_notes: z.string().max(500).default(''),
 });
 
+const followupSchema = z.object({
+  followup_day: z.number().int().min(1).max(90),
+  condition_status: z.enum(['improved', 'same', 'worsened', 'recovered']),
+  observations: z.string().max(500).default(''),
+  photo_data: z.string().max(4_000_000).default(''),
+});
+
 const escalateSchema = z.object({
   expert_id: z.number().int().positive(),
+});
+
+const expertReviewSchema = z.object({
+  corrected_problem: z.string().min(2).max(120),
+  expert_notes: z.string().min(3).max(1000),
 });
 
 const stormAdviceSchema = z.object({
@@ -92,7 +138,6 @@ const createClaimSchema = z.object({
   district: z.string().min(1).max(60),
   village: z.string().min(1).max(60),
   pincode: z.string().min(4).max(10),
-  soil_type: z.enum(['black_cotton', 'alluvial', 'red_loamy', 'coastal_saline', 'sandy_loam']).default('alluvial'),
   crop_name: z.string().min(1).max(60),
   calamity_type: z.enum(['cyclone', 'heavy_rain', 'hailstorm', 'waterlogging']),
   calamity_timestamp: z.string().min(10),
@@ -110,6 +155,16 @@ export function createApp(db: DatabaseSync) {
   app.use(cors());
   app.use(express.json({ limit: '6mb' }));
 
+  // Security headers
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    next();
+  });
+
+  app.use('/api', createRateLimiter(240, 60_000));
+
   app.get('/api/health', (_req, res) => {
     res.json({ status: 'ok', timestamp: new Date().toISOString() });
   });
@@ -121,7 +176,8 @@ export function createApp(db: DatabaseSync) {
       res.status(400).json({ error: 'Validation failed', details: parsed.error.flatten() });
       return;
     }
-    const { name, email, password, role, district, village } = parsed.data;
+    const { name, email, password, role, district, village, preferred_language, consent_given } =
+      parsed.data;
     const existing = db.prepare('SELECT id FROM users WHERE email = ?').get(email.toLowerCase());
     if (existing) {
       res.status(409).json({ error: 'Email already registered' });
@@ -129,14 +185,24 @@ export function createApp(db: DatabaseSync) {
     }
     const result = db
       .prepare(
-        'INSERT INTO users (name, email, password_hash, role, district, village) VALUES (?, ?, ?, ?, ?, ?)'
+        `INSERT INTO users (name, email, password_hash, role, district, village, preferred_language, consent_given)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
       )
-      .run(name, email.toLowerCase(), hashPassword(password), role, district, village);
+      .run(
+        name,
+        email.toLowerCase(),
+        hashPassword(password),
+        role,
+        district,
+        village,
+        preferred_language,
+        consent_given ? 1 : 0
+      );
 
     const user = db
       .prepare('SELECT * FROM users WHERE id = ?')
       .get(Number(result.lastInsertRowid)) as unknown as User;
-    res.status(201).json({ token: signToken(user.id), user: toPublicUser(user) });
+    res.status(201).json({ token: signToken(user.id, user.role), user: toPublicUser(user) });
   });
 
   app.post('/api/auth/login', (req, res) => {
@@ -152,7 +218,7 @@ export function createApp(db: DatabaseSync) {
       res.status(401).json({ error: 'Invalid email or password' });
       return;
     }
-    res.json({ token: signToken(user.id), user: toPublicUser(user) });
+    res.json({ token: signToken(user.id, user.role), user: toPublicUser(user) });
   });
 
   app.post('/api/auth/demo', (_req, res) => {
@@ -163,7 +229,7 @@ export function createApp(db: DatabaseSync) {
       res.status(404).json({ error: 'Demo account not seeded' });
       return;
     }
-    res.json({ token: signToken(user.id), user: toPublicUser(user) });
+    res.json({ token: signToken(user.id, user.role), user: toPublicUser(user) });
   });
 
   app.get('/api/auth/me', requireAuth, (req: AuthedRequest, res) => {
@@ -175,6 +241,25 @@ export function createApp(db: DatabaseSync) {
       return;
     }
     res.json({ user: toPublicUser(user) });
+  });
+
+  app.patch('/api/auth/preferences', requireAuth, (req: AuthedRequest, res) => {
+    const parsed = preferencesSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Validation failed' });
+      return;
+    }
+    const current = db.prepare('SELECT * FROM users WHERE id = ?').get(req.userId!) as unknown as User;
+    const nextLang = parsed.data.preferred_language ?? current.preferred_language;
+    const nextConsent =
+      parsed.data.consent_given !== undefined ? (parsed.data.consent_given ? 1 : 0) : current.consent_given;
+    db.prepare('UPDATE users SET preferred_language = ?, consent_given = ? WHERE id = ?').run(
+      nextLang,
+      nextConsent,
+      req.userId!
+    );
+    const updated = db.prepare('SELECT * FROM users WHERE id = ?').get(req.userId!) as unknown as User;
+    res.json({ user: toPublicUser(updated) });
   });
 
   // --- CropSOS Diagnosis & Cases ---
@@ -190,7 +275,7 @@ export function createApp(db: DatabaseSync) {
     res.json({ diagnoses });
   });
 
-  app.get('/api/cases', requireAuth, (req: AuthedRequest, res) => {
+  app.get('/api/cases', requireAuth, (_req: AuthedRequest, res) => {
     const rows = db
       .prepare('SELECT * FROM crop_cases ORDER BY id DESC')
       .all() as unknown as RawCropCaseRow[];
@@ -213,6 +298,9 @@ export function createApp(db: DatabaseSync) {
         weather_condition: d.weather_condition,
         symptoms: d.symptoms,
         description: d.description,
+        photo_data: d.photo_data,
+        is_spreading: d.is_spreading,
+        affected_area_acres: d.affected_area_acres,
       },
       historicalCases
     );
@@ -224,11 +312,12 @@ export function createApp(db: DatabaseSync) {
     const result = db
       .prepare(
         `INSERT INTO crop_cases (
-          user_id, farmer_name, district, village, pincode, soil_type, crop_name, growth_stage,
-          weather_condition, symptoms_json, description, photo_data,
-          predicted_problem_id, predicted_problem_name, confidence_score,
+          user_id, farmer_name, district, village, pincode, soil_type, crop_name, crop_variety,
+          growth_stage, weather_condition, symptom_onset_date, affected_area_acres, is_spreading,
+          symptoms_json, description, photo_data,
+          predicted_problem_id, predicted_problem_name, confidence_score, severity_level, severity_reason,
           selected_treatment_id, selected_treatment_name
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         req.userId!,
@@ -238,21 +327,41 @@ export function createApp(db: DatabaseSync) {
         d.pincode,
         d.soil_type,
         d.crop_name,
+        d.crop_variety,
         d.growth_stage,
         d.weather_condition,
+        d.symptom_onset_date,
+        d.affected_area_acres,
+        d.is_spreading ? 1 : 0,
         JSON.stringify(d.symptoms),
         d.description,
         d.photo_data,
         top.problem_id,
         top.problem_name,
         top.confidence_score,
-        d.selected_treatment_id || chosenTreatment.id,
-        d.selected_treatment_name || chosenTreatment.name
+        top.severity,
+        top.severity_reason,
+        d.selected_treatment_id || chosenTreatment?.id || '',
+        d.selected_treatment_name || chosenTreatment?.name || ''
       );
+
+    const insertedId = Number(result.lastInsertRowid);
+    const caseCode = `CSOS-${new Date().getFullYear()}-${String(insertedId).padStart(4, '0')}`;
+    db.prepare('UPDATE crop_cases SET case_code = ? WHERE id = ?').run(caseCode, insertedId);
+
+    writeAuditLog(
+      db,
+      req.userId!,
+      req.userRole || 'volunteer',
+      'CASE_CREATED',
+      'crop_case',
+      insertedId,
+      `Created ${caseCode} for ${d.crop_name} (${top.problem_name})`
+    );
 
     const created = db
       .prepare('SELECT * FROM crop_cases WHERE id = ?')
-      .get(Number(result.lastInsertRowid)) as unknown as RawCropCaseRow;
+      .get(insertedId) as unknown as RawCropCaseRow;
     res.status(201).json({ crop_case: parseCaseRow(created), diagnosis: top });
   });
 
@@ -274,6 +383,15 @@ export function createApp(db: DatabaseSync) {
       parsed.data.outcome_status,
       parsed.data.outcome_notes,
       id
+    );
+    writeAuditLog(
+      db,
+      req.userId!,
+      req.userRole || 'volunteer',
+      'OUTCOME_LOGGED',
+      'crop_case',
+      id,
+      `Outcome set to ${parsed.data.outcome_status}`
     );
     const updated = db
       .prepare('SELECT * FROM crop_cases WHERE id = ?')
@@ -302,10 +420,92 @@ export function createApp(db: DatabaseSync) {
       res.status(404).json({ error: 'Case not found' });
       return;
     }
+    writeAuditLog(
+      db,
+      req.userId!,
+      req.userRole || 'volunteer',
+      'CASE_ESCALATED',
+      'crop_case',
+      id,
+      `Escalated to expert #${parsed.data.expert_id}`
+    );
     const updated = db
       .prepare('SELECT * FROM crop_cases WHERE id = ?')
       .get(id) as unknown as RawCropCaseRow;
     res.json({ crop_case: parseCaseRow(updated) });
+  });
+
+  // --- Expert Portal Review & Diagnosis Correction ---
+  app.patch('/api/cases/:id/expert-review', requireAuth, (req: AuthedRequest, res) => {
+    const id = Number(req.params.id);
+    const parsed = expertReviewSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Validation failed', details: parsed.error.flatten() });
+      return;
+    }
+    const resUpd = db
+      .prepare(
+        `UPDATE crop_cases
+         SET expert_verified = 1, expert_corrected_problem = ?, expert_notes = ?
+         WHERE id = ?`
+      )
+      .run(parsed.data.corrected_problem, parsed.data.expert_notes, id);
+    if (resUpd.changes === 0) {
+      res.status(404).json({ error: 'Case not found' });
+      return;
+    }
+    writeAuditLog(
+      db,
+      req.userId!,
+      req.userRole || 'expert',
+      'EXPERT_REVIEWED',
+      'crop_case',
+      id,
+      `Verified/corrected problem: ${parsed.data.corrected_problem}`
+    );
+    const updated = db
+      .prepare('SELECT * FROM crop_cases WHERE id = ?')
+      .get(id) as unknown as RawCropCaseRow;
+    res.json({ crop_case: parseCaseRow(updated) });
+  });
+
+  // --- Recovery Follow-Ups (Day 3 / Day 7 / Day 14) ---
+  app.get('/api/cases/:id/followups', requireAuth, (req, res) => {
+    const caseId = Number(req.params.id);
+    const followups = db
+      .prepare('SELECT * FROM case_followups WHERE case_id = ? ORDER BY followup_day ASC, id ASC')
+      .all(caseId) as unknown as CaseFollowup[];
+    res.json({ followups });
+  });
+
+  app.post('/api/cases/:id/followups', requireAuth, (req: AuthedRequest, res) => {
+    const caseId = Number(req.params.id);
+    const existing = db.prepare('SELECT id FROM crop_cases WHERE id = ?').get(caseId);
+    if (!existing) {
+      res.status(404).json({ error: 'Case not found' });
+      return;
+    }
+    const parsed = followupSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Validation failed', details: parsed.error.flatten() });
+      return;
+    }
+    const d = parsed.data;
+    const result = db
+      .prepare(
+        `INSERT INTO case_followups (case_id, user_id, followup_day, condition_status, observations, photo_data)
+         VALUES (?, ?, ?, ?, ?, ?)`
+      )
+      .run(caseId, req.userId!, d.followup_day, d.condition_status, d.observations, d.photo_data);
+
+    if (d.condition_status === 'recovered') {
+      db.prepare(`UPDATE crop_cases SET outcome_status = 'recovered' WHERE id = ?`).run(caseId);
+    }
+
+    const created = db
+      .prepare('SELECT * FROM case_followups WHERE id = ?')
+      .get(Number(result.lastInsertRowid)) as unknown as CaseFollowup;
+    res.status(201).json({ followup: created });
   });
 
   // --- KisanKavach Storm Survival & 72h PMFBY Claims ---
@@ -384,6 +584,15 @@ export function createApp(db: DatabaseSync) {
       nowIso,
       id
     );
+    writeAuditLog(
+      db,
+      req.userId!,
+      req.userRole || 'volunteer',
+      'CLAIM_SUBMITTED',
+      'pmfby_claim',
+      id,
+      `Marked PMFBY claim #${id} submitted`
+    );
     const updated = db
       .prepare('SELECT * FROM pmfby_claims WHERE id = ?')
       .get(id) as unknown as PmfbyClaim;
@@ -402,7 +611,7 @@ export function createApp(db: DatabaseSync) {
     res.status(204).send();
   });
 
-  // --- Experts ---
+  // --- Experts & Audit Logs ---
   app.get('/api/experts', requireAuth, (req, res) => {
     const district = typeof req.query.district === 'string' ? req.query.district.trim() : '';
     const experts = district
@@ -411,6 +620,13 @@ export function createApp(db: DatabaseSync) {
           .all(district) as unknown as Expert[])
       : (db.prepare('SELECT * FROM experts').all() as unknown as Expert[]);
     res.json({ experts });
+  });
+
+  app.get('/api/audit-logs', requireAuth, (_req, res) => {
+    const logs = db
+      .prepare('SELECT * FROM audit_logs ORDER BY id DESC LIMIT 50')
+      .all() as unknown as AuditLog[];
+    res.json({ logs });
   });
 
   // --- Unified Analytics Dashboard ---
@@ -428,7 +644,6 @@ export function createApp(db: DatabaseSync) {
 
     const outbreaks = detectOutbreaks(allCases);
 
-    // Compute overall treatment recovery rate
     const resolvedCases = allCases.filter((c) => c.outcome_status !== 'pending');
     let recScore = 0;
     for (const c of resolvedCases) {
@@ -438,11 +653,7 @@ export function createApp(db: DatabaseSync) {
     const recoveryRate =
       resolvedCases.length > 0 ? Math.round((recScore / resolvedCases.length) * 100) : 0;
 
-    // Treatment efficacy leaderboard
-    const treatmentStats = new Map<
-      string,
-      { name: string; total: number; score: number }
-    >();
+    const treatmentStats = new Map<string, { name: string; total: number; score: number }>();
     for (const c of resolvedCases) {
       if (!c.selected_treatment_id) continue;
       const entry = treatmentStats.get(c.selected_treatment_id) ?? {

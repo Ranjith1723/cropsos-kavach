@@ -143,4 +143,19 @@ describe('CropSOS Kavach Analytics Engines', () => {
     expect(advice.steps.some((s) => s.includes('Black Cotton Soil'))).toBe(true);
     expect(advice.voice_script).toContain('Step 1:');
   });
+
+  it('flags unsupported crops as uncertain rather than fabricating a diagnosis', () => {
+    const res = diagnoseCropProblem(
+      {
+        crop_name: 'Saffron',
+        district: 'Guntur',
+        weather_condition: 'humid',
+        symptoms: ['yellow_leaf_tips'],
+      },
+      []
+    );
+    expect(res[0].uncertainty_level).toBe('unsupported');
+    expect(res[0].confidence_score).toBe(0);
+    expect(res[0].treatments).toHaveLength(0);
+  });
 });

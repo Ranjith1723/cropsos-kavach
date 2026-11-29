@@ -72,7 +72,30 @@ describe('CropSOS Kavach REST API Integration', () => {
     expect(submitRes.status).toBe(200);
     expect(submitRes.body.claim.urgency_tier).toBe('submitted');
 
-    // 4. Dashboard analytics
+    // 4. Expert Review & Audit Log
+    const revRes = await request(app)
+      .patch(`/api/cases/${caseId}/expert-review`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        corrected_problem: 'Bacterial Leaf Blight (Confirmed)',
+        expert_notes: 'Confirmed via symptoms; follow 14-day PHI.',
+      });
+    expect(revRes.status).toBe(200);
+    expect(revRes.body.crop_case.expert_verified).toBe(1);
+
+    // 5. Day 3 Follow-Up
+    const fupRes = await request(app)
+      .post(`/api/cases/${caseId}/followups`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        followup_day: 3,
+        condition_status: 'improved',
+        observations: 'New green leaves emerging.',
+      });
+    expect(fupRes.status).toBe(201);
+    expect(fupRes.body.followup.followup_day).toBe(3);
+
+    // 6. Dashboard analytics & Audit logs
     const dashRes = await request(app)
       .get('/api/analytics/dashboard')
       .set('Authorization', `Bearer ${token}`);
@@ -80,5 +103,11 @@ describe('CropSOS Kavach REST API Integration', () => {
     expect(dashRes.body.summary.total_cases).toBe(1);
     expect(dashRes.body.summary.recovery_rate).toBe(100);
     expect(dashRes.body.summary.submitted_claims).toBe(1);
+
+    const auditRes = await request(app)
+      .get('/api/audit-logs')
+      .set('Authorization', `Bearer ${token}`);
+    expect(auditRes.status).toBe(200);
+    expect(auditRes.body.logs.length).toBeGreaterThanOrEqual(3);
   });
 });
