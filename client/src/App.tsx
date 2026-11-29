@@ -142,25 +142,56 @@ export function App() {
 
       <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
         {tab === 'overview' && dashboard && (
-          <div className="space-y-6">
-            <div>
-              <h1 className="text-xl font-bold text-white">
-                Village Command Center — {user.name}
-              </h1>
-              <p className="text-sm text-slate-400">
-                Real-time 72-hour storm-damage PMFBY deadlines, district crop outbreaks, and locally validated treatment efficacy
-              </p>
+          <div className="space-y-6 animate-fade-up">
+            {/* Visual Hero Banner */}
+            <div className="relative overflow-hidden rounded-3xl border border-white/10 bg-slate-900 shadow-2xl">
+              <img
+                src="/images/hero-farm.jpg"
+                alt="Village Command Center"
+                className="absolute inset-0 h-full w-full object-cover opacity-30"
+              />
+              <div className="absolute inset-0 bg-gradient-to-r from-slate-950 via-slate-950/85 to-emerald-950/60" />
+              <div className="relative z-10 flex flex-wrap items-center justify-between gap-4 p-6">
+                <div>
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/20 px-3 py-1 text-[11px] font-semibold text-emerald-300 border border-emerald-500/30">
+                    <Sprout className="h-3.5 w-3.5 animate-float-slow" />
+                    Live Village Intelligence
+                  </span>
+                  <h1 className="mt-2 text-2xl font-bold text-white">
+                    Village Command Center — {user.name}
+                  </h1>
+                  <p className="mt-1 max-w-2xl text-sm text-slate-300">
+                    Real-time 72-hour storm-damage PMFBY deadlines, district crop outbreaks, and locally validated treatment efficacy
+                  </p>
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => setTab('cropsos')}
+                    className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white shadow transition hover:-translate-y-0.5 hover:bg-emerald-500 cursor-pointer"
+                  >
+                    + Diagnose Crop
+                  </button>
+                  <button
+                    onClick={() => setTab('kavach')}
+                    className="rounded-xl bg-amber-600 px-4 py-2 text-xs font-semibold text-white shadow transition hover:-translate-y-0.5 hover:bg-amber-500 cursor-pointer"
+                  >
+                    + 72h Storm Claim
+                  </button>
+                </div>
+              </div>
             </div>
 
             {/* KPI Cards */}
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <div
                 onClick={() => setTab('kavach')}
-                className="cursor-pointer rounded-2xl border border-rose-500/30 bg-rose-950/20 p-4 hover:border-rose-400/50"
+                className="cursor-pointer rounded-2xl border border-rose-500/40 bg-rose-950/25 p-4 transition duration-200 hover:-translate-y-1 hover:border-rose-400/60"
               >
                 <div className="flex items-center justify-between text-xs text-rose-300">
                   <span>Urgent 72h PMFBY Claims</span>
-                  <Clock className="h-4 w-4" />
+                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-rose-500/20 animate-pulse-ring">
+                    <Clock className="h-3.5 w-3.5" />
+                  </span>
                 </div>
                 <p className="mt-2 text-2xl font-bold text-white">
                   {dashboard.summary.urgent_72h_claims}
