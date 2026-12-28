@@ -1,0 +1,476 @@
+.landing {
+  --lime: #c0f572;
+  --edge: 6vw;
+  color: #fff;
+}
+.landing button,
+.mast select {
+  cursor: pointer;
+}
+.valley {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  min-height: max(720px, 100svh);
+}
+.valley:before,
+.valley:after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  background: url(/images/hero-farm.jpg) center/cover;
+  animation: approach 24s ease-in-out infinite alternate;
+}
+.valley:after {
+  z-index: -1;
+  background:
+    linear-gradient(
+      90deg,
+      #02170ff2,
+      rgba(4, 24, 16, 0.72) 30%,
+      rgba(4, 24, 16, 0.44) 54%,
+      transparent 80%
+    ),
+    linear-gradient(#02150ec9, transparent 32%, transparent 56%, #021b12ed);
+  animation: none;
+}
+.mast,
+.mast button,
+.mast label,
+.mast nav,
+.actions,
+.actions button,
+.notes,
+.notes button,
+.services button,
+.motion {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.mast {
+  padding: 0 var(--edge);
+  height: 86px;
+  border-bottom: 1px solid #ffffff32;
+  font-size: 14px;
+  font-weight: 600;
+  gap: 3vw;
+}
+.identity {
+  font-size: 22px;
+  letter-spacing: -1px;
+  margin-right: auto;
+}
+.identity span,
+.identity svg,
+.services svg,
+.notes svg,
+.mast nav :hover {
+  color: var(--lime);
+}
+.identity span {
+  margin-left: -5px;
+}
+.mast nav {
+  gap: 2.6vw;
+}
+.mast label {
+  gap: 6px;
+  position: relative;
+}
+.mast select {
+  appearance: none;
+  padding: 10px 18px 10px 0;
+  max-width: 90px;
+}
+.mast option {
+  background: #05271c;
+}
+.mast label svg:last-child {
+  position: absolute;
+  right: 0;
+  pointer-events: none;
+}
+.access,
+.actions button,
+.motion {
+  border: 1px solid #ffffff80;
+  border-radius: 40px;
+  padding: 11px 21px;
+  background: #061d174d;
+  backdrop-filter: blur(12px);
+  transition: 0.25s;
+}
+.intro {
+  margin: auto var(--edge);
+  padding: 60px 0;
+  animation: fadeUp 0.75s both;
+}
+.eyeline {
+  color: var(--lime);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 2.6px;
+  text-transform: uppercase;
+}
+.eyeline:before {
+  content: '';
+  height: 2px;
+  width: 38px;
+  background: currentColor;
+}
+.intro h1 {
+  font-size: clamp(44px, 5.1vw, 92px);
+  font-weight: 700;
+  letter-spacing: -0.046em;
+  line-height: 1.14;
+  margin: 22px 0;
+  max-width: 14em;
+}
+.intro h1:not(:lang(en)) {
+  font-size: clamp(30px, 4vw, 62px);
+  line-height: 1.45;
+  letter-spacing: 0;
+}
+.intro em {
+  display: block;
+  color: var(--lime);
+  font:
+    italic 1.22em/1.12 Georgia,
+    serif;
+  letter-spacing: -0.045em;
+  animation: fadeUp 0.8s 0.15s both;
+}
+.intro p {
+  font-size: clamp(16px, 1.22vw, 21px);
+  line-height: 1.7;
+  max-width: 32em;
+  color: #f4f6ef;
+}
+.actions {
+  margin: 32px 0 19px;
+  gap: 16px;
+  animation: fadeUp 0.75s 0.32s both;
+}
+.actions button {
+  padding: 17px 25px;
+  font-size: 14px;
+  font-weight: 700;
+}
+.actions button:first-child,
+.access:hover {
+  background: var(--lime);
+  color: #102714;
+  border-color: transparent;
+}
+.actions button:hover,
+.motion:hover {
+  transform: translateY(-3px);
+  border-color: white;
+  filter: brightness(1.1);
+}
+.notes {
+  font-size: 12px;
+  color: #ffffffc9;
+}
+.notes button {
+  gap: 6px;
+  color: white;
+}
+.motion {
+  position: absolute;
+  right: var(--edge);
+  bottom: 185px;
+  padding: 13px;
+}
+.services {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  margin: 0 var(--edge) 4vh;
+  background: #082418a8;
+  backdrop-filter: blur(18px);
+  border: 1px solid #ffffff38;
+  border-radius: 22px;
+  overflow: hidden;
+}
+.services button {
+  position: relative;
+  justify-content: center;
+  gap: 14px;
+  text-align: left;
+  padding: 30px 6px;
+  font-size: clamp(13px, 1.03vw, 18px);
+  font-weight: 700;
+  transition: background 0.35s;
+}
+.services button + button:before {
+  content: '';
+  position: absolute;
+  left: 0;
+  height: 42%;
+  width: 1px;
+  background: #ffffff38;
+}
+.services button:hover {
+  background: #c0f57220;
+}
+.services small {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+  color: #ffffffbd;
+  margin-top: 4px;
+}
+.landing dialog {
+  margin: auto;
+  background: #07291f;
+  color: white;
+  border: 1px solid #ffffff38;
+  border-radius: 24px;
+  padding: 32px;
+  width: min(440px, 92vw);
+}
+.landing dialog::backdrop {
+  background: #00160dad;
+  backdrop-filter: blur(8px);
+}
+.landing dialog[open] {
+  animation: fadeUp 0.35s both;
+}
+.landing dialog h2 {
+  font-size: 22px;
+  font-weight: 700;
+}
+.close {
+  position: absolute;
+  right: 22px;
+  top: 24px;
+}
+.flock {
+  position: absolute;
+  left: 72%;
+  top: 23%;
+  width: 140px;
+  height: 76px;
+  animation: glide 26s linear infinite;
+  pointer-events: none;
+}
+.flock svg {
+  position: absolute;
+  fill: #1d2419;
+  width: 22px;
+  animation: wing 1.2s infinite alternate;
+}
+.flock svg:nth-child(2) {
+  left: 30%;
+  top: 32%;
+  animation-delay: -0.5s;
+}
+.flock svg:nth-child(3) {
+  left: 57%;
+  top: 19%;
+  width: 16px;
+}
+.flock svg:nth-child(4) {
+  left: 80%;
+  top: 48%;
+  width: 14px;
+  animation-delay: -0.7s;
+}
+.flock svg:nth-child(5) {
+  left: 48%;
+  top: 70%;
+  width: 12px;
+}
+@keyframes glide {
+  from {
+    transform: translate(12vw, 7vh);
+  }
+  to {
+    transform: translate(-58vw, -16vh);
+  }
+}
+@keyframes wing {
+  50% {
+    transform: scaleY(-0.55) rotate(8deg);
+  }
+}
+@keyframes approach {
+  to {
+    transform: scale(1.085) translateX(-1%);
+  }
+}
+.still .valley:before,
+.still .flock,
+.still .flock svg {
+  animation-play-state: paused;
+}
+@media (max-width: 1050px) {
+  .landing {
+    --edge: 4vw;
+  }
+  .services button {
+    flex-direction: column;
+    text-align: center;
+    gap: 7px;
+    padding: 20px 4px;
+  }
+  .motion {
+    bottom: 195px;
+  }
+  .mast nav a {
+    display: none;
+  }
+}
+@media (max-width: 760px) {
+  .mast {
+    height: auto;
+    padding-block: 16px;
+    flex-wrap: wrap;
+    gap: 12px;
+    font-size: 12px;
+  }
+  .identity {
+    font-size: 17px;
+    gap: 6px;
+  }
+  .identity svg {
+    width: 25px;
+  }
+  .identity span {
+    margin-left: -2px;
+  }
+  .mast label svg:first-child {
+    display: none;
+  }
+  .access {
+    padding: 9px 13px;
+  }
+  .access svg {
+    display: none;
+  }
+  .mast nav {
+    order: 4;
+    width: 100%;
+    justify-content: space-between;
+  }
+  .mast nav a {
+    display: block;
+  }
+  .valley:before {
+    background-position: 64% center;
+  }
+  .valley:after {
+    background: linear-gradient(
+      #011811dc,
+      #00170f44 15%,
+      #00170fac 28%,
+      #00170fc7 43%,
+      #02190ffd 84%
+    );
+  }
+  .intro {
+    padding: 145px 0 36px;
+  }
+  .intro h1 {
+    font-size: clamp(36px, 9.6vw, 50px);
+    max-width: 10em;
+    margin: 14px 0;
+  }
+  .intro em {
+    font-size: 1.09em;
+  }
+  .eyeline {
+    font-size: 9px;
+    letter-spacing: 1.5px;
+  }
+  .intro p {
+    font-size: 15px;
+  }
+  .actions {
+    flex-direction: column;
+    align-items: stretch;
+    margin: 22px 0 15px;
+    gap: 10px;
+  }
+  .actions button {
+    justify-content: center;
+    padding: 14px;
+  }
+  .motion {
+    top: 126px;
+    bottom: auto;
+    padding: 10px;
+  }
+  .flock {
+    top: 19%;
+  }
+  .services {
+    grid-template-columns: 1fr 1fr;
+  }
+  .services button {
+    border: 1px solid #ffffff14;
+  }
+  .services button:last-child {
+    grid-column: span 2;
+  }
+  .services button + button:before {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .landing *,
+  .valley:before {
+    animation: none !important;
+  }
+  .motion {
+    display: none;
+  }
+}
+
+.terraces {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  animation: approach 24s ease-in-out infinite alternate;
+  fill: none;
+  stroke: #deff94;
+  stroke-width: 1.6;
+  stroke-dasharray: 1;
+  filter: drop-shadow(0 0 4px #c0f572);
+}
+.terraces path {
+  animation: trace 12s ease-in-out infinite;
+}
+@keyframes trace {
+  0% {
+    stroke-dashoffset: 1;
+    opacity: 0;
+  }
+  35%,
+  60% {
+    stroke-dashoffset: 0;
+    opacity: 0.8;
+  }
+  85%,
+  100% {
+    opacity: 0;
+  }
+}
+.still .terraces,
+.still .terraces path {
+  animation-play-state: paused;
+}
+@media (max-width: 760px) {
+  .terraces {
+    display: none;
+  }
+}

@@ -44,7 +44,7 @@ export const UI_TEXT: Record<
     brandTag: "India's Crop Emergency & Intelligence Network",
     heroHeadline: "Your Crop Has a Problem. We're Here to Help.",
     heroSub:
-      'Report crop emergencies with photos, voice, or symptoms, get locally validated treatment guidance, and prepare 72-hour PMFBY storm-loss documentation.',
+      'Report crop emergencies, connect with local experts, and track recovery from the field. No account needed to report.',
     launchDemo: 'Launch Village Demo Workspace',
     voiceGuide: 'Listen (Voice Guide)',
     tabOverview: 'Command Center',
