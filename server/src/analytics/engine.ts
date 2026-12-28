@@ -557,6 +557,7 @@ export function computeClaimCountdowns(
 ): ClaimWithCountdown[] {
   return claims.map((claim) => {
     const startMs = new Date(claim.calamity_timestamp).getTime();
+    const known = claim.is_demo || claim.report_category === 'localized' || claim.report_category === 'post_harvest';
     const deadlineMs = startMs + 72 * 60 * 60 * 1000;
     const diffMs = deadlineMs - nowMs;
 
@@ -567,6 +568,8 @@ export function computeClaimCountdowns(
     let urgencyTier: ClaimWithCountdown['urgency_tier'];
     if (claim.status !== 'draft') {
       urgencyTier = 'submitted';
+    } else if (!known) {
+      urgencyTier = 'unconfirmed';
     } else if (diffMs <= 0) {
       urgencyTier = 'expired';
     } else if (hoursRemaining < 12) {
@@ -579,10 +582,10 @@ export function computeClaimCountdowns(
 
     return {
       ...claim,
-      hours_remaining: hoursRemaining,
-      minutes_remaining: minutesRemaining,
+      hours_remaining: known ? hoursRemaining : 0,
+      minutes_remaining: known ? minutesRemaining : 0,
       urgency_tier: urgencyTier,
-      deadline_iso: new Date(deadlineMs).toISOString(),
+      deadline_iso: known ? new Date(deadlineMs).toISOString() : '',
     };
   });
 }
@@ -600,11 +603,11 @@ export function detectOutbreaks(
     if (!Number.isNaN(ts) && nowMs - ts > fourteenDaysMs) continue;
 
     // Prevent duplicate reports from the same farmer inflating cluster counts
-    const dedupeKey = `${c.farmer_name.toLowerCase()}::${c.village.toLowerCase()}::${c.predicted_problem_id}`;
+    const dedupeKey = `${c.farmer_name.toLowerCase()}::${c.district.toLowerCase()}::${c.village.toLowerCase()}::${c.crop_name.toLowerCase()}::${(c.expert_corrected_problem || c.predicted_problem_id).toLowerCase()}`;
     if (dedupeKeys.has(dedupeKey)) continue;
     dedupeKeys.add(dedupeKey);
 
-    const key = `${c.district.toLowerCase()}::${c.predicted_problem_id}`;
+    const key = `${c.district.toLowerCase()}::${c.village.toLowerCase()}::${c.crop_name.toLowerCase()}::${(c.expert_corrected_problem || c.predicted_problem_id).toLowerCase()}`;
     const list = groups.get(key) ?? [];
     list.push(c);
     groups.set(key, list);
@@ -612,12 +615,12 @@ export function detectOutbreaks(
 
   const alerts: OutbreakAlert[] = [];
   for (const group of groups.values()) {
-    if (group.length >= 2) {
+    if (group.length >= (group[0].is_demo ? 2 : 3)) {
       const sorted = [...group].sort((a, b) => b.created_at.localeCompare(a.created_at));
       const latest = sorted[0];
       const verifiedCount = group.filter((g) => g.expert_verified === 1).length;
       alerts.push({
-        district: latest.district,
+        district: latest.district, village:latest.village,
         pincode: latest.pincode,
         problem_id: latest.predicted_problem_id,
         problem_name: latest.expert_corrected_problem || latest.predicted_problem_name,
@@ -625,7 +628,7 @@ export function detectOutbreaks(
         case_count: group.length,
         verified_count: verifiedCount,
         latest_case_date: latest.created_at.slice(0, 10),
-        status: verifiedCount > 0 ? 'expert_confirmed' : 'suspected_cluster',
+        status: verifiedCount === group.length ? 'expert_reviewed' : 'suspected_cluster',
         severity: group.length >= 3 ? 'critical' : 'warning',
       });
     }
@@ -653,37 +656,37 @@ export function getStormSurvivalAdvice(
     headline = `Emergency Harvest & Dry Storage Alert for ${cropName}`;
     riskLevel = 'high';
     steps.push(
-      `Harvest mature ${cropName} immediately before ${calamityType.replace('_', ' ')} hits.`,
+      `Check local warnings and ask your adviser whether early harvest is safe.`,
       'Move cut bundles to raised ground or Panchayat covered godown and cover with waterproof tarpaulin.',
-      'Take timestamped Before/After photos if storm hits before harvest so you can file a 72-hour PMFBY claim.'
+      'Only when safe, photograph damage and contact your insurer promptly.'
     );
   } else if (crop.includes('paddy') || crop.includes('wheat')) {
     steps.push(
       'Open drainage cuts in field bunds so rainwater does not submerge plants above crown/panicle level.',
       'Postpone all urea/fertilizer spraying until wind and rain stop completely.',
-      'After the storm passes, inspect within 24 hours for Bacterial Leaf Blight or lodging and log a 72h PMFBY claim if damaged.'
+      'After the storm passes, inspect within 24 hours for Bacterial Leaf Blight or lodging and report damage promptly.'
     );
   } else if (crop.includes('tomato') || crop.includes('chilli') || crop.includes('banana')) {
     steps.push(
       'Reinforce bamboo/wire staking and tighten ties so cyclone winds do not snap stems.',
       'Clear furrow channels between raised beds to prevent Phytophthora root & fruit rot.',
-      'Pick ripe/semi-ripe fruits early and store under dry shade; spray protective copper/neem once leaves dry.'
+      'Pick ripe/semi-ripe fruits early and store under dry shade.'
     );
   } else {
     steps.push(
       'Clear field drainage outlets immediately to prevent standing water around roots.',
       'Avoid spraying pesticides during wind or rain—wait for a dry 6-hour window.',
-      'Capture geo-tagged/timestamped field photos before and after the storm for PMFBY 72-hour reporting.'
+      'Capture geo-tagged/timestamped field photos before and after the storm for documentation when safe.'
     );
   }
 
   if (soilType === 'black_cotton') {
     steps.push(
-      'Black Cotton Soil (Regur) holds waterlogging longer: dig deeper 1.5 ft drainage trenches along field slope.'
+      'Black Cotton Soil (Regur) holds waterlogging longer: ask a local adviser about safe drainage.'
     );
   } else if (soilType === 'coastal_saline') {
     steps.push(
-      'Coastal Saline Land: flush saltwater intrusion with freshwater and apply gypsum/organic mulch after storm.'
+      'Coastal Saline Land: ask a local adviser to assess saltwater intrusion.'
     );
   } else if (soilType === 'red_loamy') {
     steps.push(

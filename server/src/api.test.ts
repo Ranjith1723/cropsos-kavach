@@ -93,6 +93,11 @@ describe('CropSOS Kavach REST API Integration', () => {
     const login = await request(app).post('/api/auth/login').send(credentials).expect(200);
     const realToken = login.body.token as string;
 
+    await request(app).get('/api/cases').set('Authorization','Bearer '+realToken).expect(200,{cases:[]});
+    const staff = db.prepare("SELECT id FROM users WHERE email=?").get(credentials.email)!;
+    const profile = db.prepare("INSERT INTO experts(name,designation,organization,district,specialty_crops,phone,is_demo,account_id) VALUES ('Test','Advisor','Test','Guntur','Paddy','',0,?)").run(staff.id);
+    await request(app).patch('/api/cases/'+realCaseId+'/escalate').set('Authorization','Bearer '+guestRes.body.tracking_token).send({expert_id:Number(profile.lastInsertRowid)}).expect(200);
+
     // Real expert sees real case, NOT demo cases
     const realCases = await request(app)
       .get('/api/cases')

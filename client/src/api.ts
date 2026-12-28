@@ -32,13 +32,30 @@ export function setStoredToken(token: string | null): void {
   else sessionStorage.removeItem(TOKEN_KEY);
 }
 
-export function speakText(text: string, lang: LangCode = 'en'): void {
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-  window.speechSynthesis.cancel();
-  const utter = new SpeechSynthesisUtterance(text);
-  utter.lang = lang === 'te' ? 'te-IN' : lang === 'hi' ? 'hi-IN' : 'en-IN';
-  utter.rate = 0.92;
-  window.speechSynthesis.speak(utter);
+let playing: HTMLAudioElement | undefined;
+export function stopSpeech() {
+  playing?.pause();
+  playing = undefined;
+  window.speechSynthesis?.cancel();
+  window.dispatchEvent(new CustomEvent('guide'));
+}
+
+export function speakText(key: 'home' | 'storm' | 'review' | 'draft' | 'sent', lang: LangCode) {
+  const same = playing?.src.endsWith('/' + key + '-' + lang + '.mp3');
+  stopSpeech();
+  if (same) return;
+  const audio = new Audio('/voice/' + key + '-' + lang + '.mp3');
+  playing = audio;
+  window.dispatchEvent(new CustomEvent('guide', { detail: key }));
+  audio.onended = () => {
+    if (playing === audio) stopSpeech();
+  };
+  audio.play().catch(() => {
+    if (playing === audio) {
+      stopSpeech();
+      window.dispatchEvent(new CustomEvent('guide', { detail: 'error' }));
+    }
+  });
 }
 
 export interface OfflineQueuedItem {
@@ -96,6 +113,7 @@ export const api = {
       body: JSON.stringify({ email, password }),
     }),
   register: (payload: {
+    application?: string;
     name: string;
     email: string;
     password: string;
@@ -138,11 +156,11 @@ export const api = {
       {
         method: 'POST',
         body: JSON.stringify(payload),
-      }
+      },
     ),
   trackEmergency: (caseCode: string, phone: string) =>
     request<{ crop_case: CropCase }>(
-      `/api/emergency/track?case_code=${encodeURIComponent(caseCode)}&phone=${encodeURIComponent(phone)}`
+      `/api/emergency/track?case_code=${encodeURIComponent(caseCode)}&phone=${encodeURIComponent(phone)}`,
     ),
   diagnose: (payload: {
     crop_name: string;
@@ -173,22 +191,32 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify({ expert_id }),
     }),
-  expertReviewCase: (id: number, corrected_problem: string, expert_notes: string) =>
+  expertReviewCase: (
+    id: number,
+    corrected_problem: string,
+    expert_notes: string,
+    review_status: string,
+    next_visit: string,
+  ) =>
     request<{ crop_case: CropCase }>(`/api/cases/${id}/expert-review`, {
       method: 'PATCH',
-      body: JSON.stringify({ corrected_problem, expert_notes }),
+      body: JSON.stringify({ corrected_problem, expert_notes, review_status, next_visit }),
     }),
 
-  getFollowups: (caseId: number) =>
-    request<{ followups: CaseFollowup[] }>(`/api/cases/${caseId}/followups`),
+  history: (id: number) =>
+    request<{ events: { action: string; actor_role: string; created_at: string; details: string }[] }>(
+      '/api/cases/' + id + '/history',
+    ),
+  getFollowups: (caseId: number) => request<{ followups: CaseFollowup[] }>(`/api/cases/${caseId}/followups`),
   addFollowup: (
     caseId: number,
     payload: {
       followup_day: number;
       condition_status: 'improved' | 'same' | 'worsened' | 'recovered';
       observations: string;
+      treatment?: string;
       photo_data?: string;
-    }
+    },
   ) =>
     request<{ followup: CaseFollowup }>(`/api/cases/${caseId}/followups`, {
       method: 'POST',
@@ -217,6 +245,6 @@ export const api = {
 
   getExperts: (district?: string) =>
     request<{ experts: Expert[] }>(
-      district ? `/api/experts?district=${encodeURIComponent(district)}` : '/api/experts'
+      district ? `/api/experts?district=${encodeURIComponent(district)}` : '/api/experts',
     ),
 };

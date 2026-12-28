@@ -61,6 +61,8 @@ export interface CropCase {
   selected_treatment_name: string;
   outcome_status: OutcomeStatus;
   outcome_notes: string;
+  next_visit?: string;
+  review_status?: string;
   escalated_expert_id: number | null;
   expert_verified: number;
   expert_corrected_problem: string;
@@ -75,6 +77,8 @@ export interface CaseFollowup {
   user_id: number;
   followup_day: number;
   condition_status: 'improved' | 'same' | 'worsened' | 'recovered';
+  recorded_by?: string;
+  treatment?: string;
   observations: string;
   photo_data: string;
   created_at: string;
@@ -95,6 +99,7 @@ export type CalamityType = 'cyclone' | 'heavy_rain' | 'hailstorm' | 'waterloggin
 export type ClaimStatus = 'draft' | 'submitted' | 'inspected' | 'approved';
 
 export interface PmfbyClaim {
+  report_category?: string;
   id: number;
   user_id: number;
   farmer_name: string;
@@ -170,11 +175,12 @@ export interface DiagnosisResult {
 export interface ClaimWithCountdown extends PmfbyClaim {
   hours_remaining: number;
   minutes_remaining: number;
-  urgency_tier: 'critical' | 'urgent' | 'normal' | 'expired' | 'submitted';
+  urgency_tier: 'unconfirmed' | 'critical' | 'urgent' | 'normal' | 'expired' | 'submitted';
   deadline_iso: string;
 }
 
 export interface OutbreakAlert {
+  village?:string;
   district: string;
   pincode: string;
   problem_id: string;
@@ -183,7 +189,7 @@ export interface OutbreakAlert {
   case_count: number;
   verified_count: number;
   latest_case_date: string;
-  status: 'expert_confirmed' | 'suspected_cluster';
+  status: 'expert_reviewed' | 'suspected_cluster';
   severity: 'critical' | 'warning';
 }
 

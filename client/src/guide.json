@@ -1,0 +1,27 @@
+﻿{
+  "home": {
+    "en": "Is there a problem with your crop? Report an emergency without signing in. Add symptoms or a photo and keep the case number. Choose the village demo to practise with sample records.",
+    "te": "మీ పంటకు సమస్య ఉందా? ఖాతా లేకుండానే పంట సమస్యను నమోదు చేయండి. లక్షణాలు లేదా ఫోటో జోడించి కేసు సంఖ్యను భద్రపరచండి. నమూనా వివరాలతో నేర్చుకోవడానికి గ్రామ డెమో ఎంచుకోండి.",
+    "hi": "क्या आपकी फसल में समस्या है? बिना खाते के फसल की समस्या दर्ज करें। लक्षण या फोटो जोड़ें और केस नंबर संभाल कर रखें। अभ्यास के लिए गाँव का डेमो चुनें।"
+  },
+  "storm": {
+    "en": "Check local warnings first. Stay away from flooded fields. When safe, document damage and confirm the reporting period with your insurer.",
+    "te": "ముందుగా స్థానిక హెచ్చరికలు చూడండి. నీట మునిగిన పొలాలకు దూరంగా ఉండండి. సురక్షితంగా ఉన్నప్పుడు నష్టాన్ని నమోదు చేసి బీమా సంస్థతో గడువు నిర్ధారించండి.",
+    "hi": "पहले स्थानीय चेतावनी देखें। बाढ़ वाले खेतों से दूर रहें। सुरक्षित होने पर नुकसान दर्ज करें और बीमा कंपनी से समय सीमा पूछें।"
+  },
+  "review": {
+    "en": "This is a preliminary symptom match. A photo alone cannot confirm the cause. Ask an agricultural expert before choosing a treatment.",
+    "te": "ఇది లక్షణాల ఆధారంగా చేసిన ప్రాథమిక అంచనా మాత్రమే. ఫోటోతో మాత్రమే కారణాన్ని నిర్ధారించలేము. చికిత్స ఎంచుకునే ముందు వ్యవసాయ నిపుణులను సంప్రదించండి.",
+    "hi": "यह लक्षणों पर आधारित शुरुआती अनुमान है। केवल फोटो से कारण की पुष्टि नहीं होती। उपचार चुनने से पहले कृषि विशेषज्ञ से पूछें।"
+  },
+  "draft": {
+    "en": "This record is a draft. Confirm the reporting deadline and report directly to your insurer.",
+    "te": "ఇది ముసాయిదా. గడువును నిర్ధారించి బీమా సంస్థకు నేరుగా తెలియజేయండి.",
+    "hi": "यह मसौदा है। समय सीमा की पुष्टि करें और बीमा कंपनी को सीधे सूचित करें।"
+  },
+  "sent": {
+    "en": "Marked as reported elsewhere. This app did not file a claim.",
+    "te": "వేరే చోట నివేదించినట్లు గుర్తించారు. ఈ యాప్ ద్వారా క్లెయిమ్ పంపలేదు.",
+    "hi": "बाहर सूचना देने का रिकॉर्ड है। इस ऐप से दावा नहीं भेजा गया है।"
+  }
+}

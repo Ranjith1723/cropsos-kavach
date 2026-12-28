@@ -157,6 +157,22 @@ export function createDatabase(dbPath: string): DatabaseSync {
   ensureColumn(db, 'crop_cases', 'is_demo', 'INTEGER NOT NULL DEFAULT 0');
   ensureColumn(db, 'pmfby_claims', 'is_demo', 'INTEGER NOT NULL DEFAULT 0');
 
+  ensureColumn(db, 'users', 'organisation', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, 'users', 'application', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, 'experts', 'account_id', 'INTEGER REFERENCES users(id)');
+  ensureColumn(db, 'crop_cases', 'review_status', "TEXT NOT NULL DEFAULT 'pending'");
+  ensureColumn(db, 'crop_cases', 'next_visit', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, 'crop_cases', 'request_id', 'TEXT');
+  ensureColumn(db, 'pmfby_claims', 'report_category', "TEXT NOT NULL DEFAULT 'unknown'");
+  ensureColumn(db, 'case_followups', 'treatment', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, 'case_followups', 'recorded_by', "TEXT NOT NULL DEFAULT 'unknown'");
+  db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS report_retry ON crop_cases(user_id,request_id);
+    CREATE UNIQUE INDEX IF NOT EXISTS expert_account ON experts(account_id);
+    CREATE TABLE IF NOT EXISTS assignments (
+      user_id INTEGER REFERENCES users(id), district TEXT COLLATE NOCASE, village TEXT COLLATE NOCASE,
+      organisation TEXT NOT NULL, PRIMARY KEY(user_id,district,village,organisation)
+    );`);
+
   // Ensure seeded demo records are flagged is_demo = 1 without touching real data
   db.exec(`
     UPDATE users SET is_demo = 1 WHERE email = 'demo@cropsos.in';

@@ -21,7 +21,7 @@ export function seedDatabase(db: DatabaseSync): void {
        VALUES (?, ?, ?, ?, ?, ?, 1)`
     )
     .run(
-      'Demo Volunteer (Sample Account)',
+      'Ramesh Naidu (Sample)',
       'demo@cropsos.in',
       hashPassword('demo1234'),
       'volunteer',
@@ -86,7 +86,7 @@ export function seedDatabase(db: DatabaseSync): void {
       'Illustrative sample: Dark patches on leaves after unseasonal rain.',
       '', 'late_blight', 'Late Blight (Phytophthora)', 91,
       'mancozeb_cymoxanil', 'Cymoxanil + Mancozeb Preventive Spray', 'recovered',
-      'Demo outcome: fruit loss contained.', daysAgoSql(5),
+      'Demo outcome: fruit loss contained.', daysAgoSql(16),
     ],
     [
       'DEMO-2026-0005', userId, 'Demo Farmer E', 'Guntur', 'Tenali', '522201', 'Chilli', 'Vegetative',
@@ -136,4 +136,13 @@ export function seedDatabase(db: DatabaseSync): void {
   for (const cl of claims) {
     insertClaim.run(...cl);
   }
+
+  const sample = db.prepare('SELECT id FROM crop_cases WHERE case_code=?').get('DEMO-2026-0004')!;
+  for (const [day, note] of [[3, 'Removed damaged fruit and checked the beds.'], [7, 'New growth visible. No fresh lesions reported.'], [14, 'Healthy new leaves. Fruit loss contained.']] as const) {
+    db.prepare(`INSERT INTO case_followups (case_id,user_id,followup_day,condition_status,observations,created_at,treatment,recorded_by)
+      VALUES (?,?,?,?,?,?,?,?)`).run(sample.id,userId,day,day===14?'recovered':'improved',note,daysAgoSql(16-day),'Drainage and field sanitation','volunteer');
+  }
+  db.prepare("UPDATE crop_cases SET expert_verified=1,review_status='reviewed',expert_notes='Sample review: monitor new growth and record any fresh lesions.' WHERE id=?").run(sample.id);
+  db.prepare("UPDATE crop_cases SET review_status='reviewed' WHERE expert_verified=1").run();
+  db.exec("UPDATE experts SET phone='' WHERE is_demo=1");
 }

@@ -1,3 +1,4 @@
+import { useWords } from '../words';
 import { useState } from 'react';
 import {
   Sprout,
@@ -33,24 +34,25 @@ interface Props {
 
 const FAQS = [
   {
-    q: 'Can a farmer report a crop emergency without creating an account?',
-    a: 'Yes. Tap "Report a Crop Emergency" to submit symptoms, photos, and location immediately. You receive a unique Case ID (e.g., CSOS-2026-0006) to track diagnosis and expert feedback using your phone number.',
+    q: 'Do I need an account?',
+    a: 'No. Save the case ID and use your phone number to check a guest report.',
   },
   {
-    q: 'How is Demo Data kept separate from Real Farmer Records?',
-    a: 'Demo reports are marked as samples. The dashboard filters reports by workspace, so you can explore the demo separately from live cases.',
+    q: 'Who can see demo records?',
+    a: 'Your demo uses a temporary database separate from live reports. Reset clears your sample session.',
   },
   {
-    q: 'Why does CropSOS show "Insufficient sample" on some treatments?',
-    a: 'A handful of reports (fewer than 5 resolved follow-ups) cannot prove a treatment is 100% effective. CropSOS displays exact recorded counts, successful/unsuccessful outcomes, missing follow-ups, and authoritative ICAR/KVK sources.',
+    q: 'Why is the sample too small?',
+    a: 'A rate is shown only after five recorded outcomes. Reported results cannot guarantee treatment success.',
   },
   {
-    q: 'Does CropSOS Kavach guarantee PMFBY insurance approval?',
-    a: 'No. CropSOS Kavach is an independent documentation and 72-hour deadline assistant—not an authorised insurer or government agency. Final claim decisions rest with your PMFBY insurer and agriculture department.',
+    q: 'Does this app submit insurance claims?',
+    a: 'No. Contact your insurer directly. This tool only organises documentation.',
   },
 ];
 
 export function AuthScreen({ lang, onChangeLang, onAuthenticated }: Props) {
+  const w = useWords();
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [showEmergencyWizard, setShowEmergencyWizard] = useState(false);
   const [showTracker, setShowTracker] = useState(false);
@@ -64,9 +66,8 @@ export function AuthScreen({ lang, onChangeLang, onAuthenticated }: Props) {
   const [password, setPassword] = useState('');
   const [district, setDistrict] = useState('Guntur');
   const [village, setVillage] = useState('Tadikonda');
-  const [role, setRole] = useState<'farmer' | 'volunteer'>(
-    'farmer',
-  );
+  const [application, setApplication] = useState('');
+  const [role, setRole] = useState<'farmer' | 'volunteer' | 'applicant'>('farmer');
   const [consentGiven, setConsentGiven] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -104,7 +105,11 @@ export function AuthScreen({ lang, onChangeLang, onAuthenticated }: Props) {
               name,
               email,
               password,
-              role,
+              role: role === 'applicant' ? 'farmer' : role,
+              application:
+                role === 'farmer'
+                  ? ''
+                  : (role === 'applicant' ? 'Expert' : 'Coordinator') + ' / ' + application,
               district,
               village,
               preferred_language: lang,
@@ -143,32 +148,22 @@ export function AuthScreen({ lang, onChangeLang, onAuthenticated }: Props) {
       Leaf,
       'CropSOS',
       'Crop diagnosis',
-      'Share photos or describe symptoms by voice or text. Review possible causes and treatment options with a local expert.',
+      'Add photos, symptoms and voice notes. Ask a specialist to check possible causes.',
     ],
     [
       ShieldCheck,
       'KisanKavach',
       'Storm claims',
-      'Organise before and after photos, record damage and prepare a PMFBY summary. Submit it separately to your insurer.',
+      'Collect photos and export a damage summary for your insurer.',
     ],
-    [
-      Users,
-      'Expert Network',
-      'KVK guidance',
-      'Find nearby Krishi Vigyan Kendra specialists and check your case for expert feedback.',
-    ],
+    [Users, 'Expert Network', 'KVK guidance', 'Find an available specialist and track their response.'],
     [
       ChartNoAxesCombined,
       'Village Intelligence',
       'Outbreak alerts',
-      'Explore clusters of similar reports in the Command Center. Clusters are signals for investigation, not confirmed outbreaks.',
+      'Similar reports are signals for review. They do not confirm an outbreak.',
     ],
-    [
-      Sprout,
-      'Crop Recovery',
-      'Follow-up tracking',
-      'Record how your crop responds to treatment and compare progress at follow-up visits.',
-    ],
+    [Sprout, 'Crop Recovery', 'Follow-up tracking', 'Compare progress on days 3, 7 and 14.'],
   ] as const;
   const home = !showEmergencyWizard && !showTracker;
   function navigate(target: 'home' | 'track' | 'report') {
@@ -187,13 +182,13 @@ export function AuthScreen({ lang, onChangeLang, onAuthenticated }: Props) {
           <nav>
             {home && (
               <>
-                <a href="#workflow">How it works</a>
-                <a href="#questions">FAQs</a>
+                <a href="#workflow">{w('How it works')}</a>
+                <a href="#questions">{w('FAQs')}</a>
               </>
             )}
             <button onClick={() => navigate('track')}>
               <Search size={17} />
-              Track Case
+              {w('Track Case')}
             </button>
           </nav>
           <label>
@@ -218,7 +213,7 @@ export function AuthScreen({ lang, onChangeLang, onAuthenticated }: Props) {
               login.current?.showModal();
             }}
           >
-            Sign In <ArrowRight size={16} />
+            {w('Sign In')} <ArrowRight size={16} />
           </button>
         </header>
         {home && (
@@ -242,7 +237,7 @@ export function AuthScreen({ lang, onChangeLang, onAuthenticated }: Props) {
               ))}
             </div>
             <section className="intro">
-              <div className="eyeline">Village agricultural intelligence</div>
+              <div className="eyeline">{w('Village agricultural intelligence')}</div>
               <h1 lang={lang}>
                 {lang === 'en' ? (
                   <>
@@ -255,23 +250,19 @@ export function AuthScreen({ lang, onChangeLang, onAuthenticated }: Props) {
               <p>{t.heroSub}</p>
               <div className="actions">
                 <button onClick={() => navigate('report')}>
-                  Report a Crop Emergency <ArrowRight size={19} />
+                  {w('Report a Crop Emergency')} <ArrowRight size={19} />
                 </button>
                 <button disabled={loading} onClick={handleDemo}>
                   <Play size={16} fill="currentColor" />
-                  {loading ? 'Opening...' : 'Explore Village Demo'}
+                  {loading ? w('Opening...') : w('Explore Village Demo')}
                 </button>
               </div>
               <div className="notes">
-                <button
-                  onClick={() =>
-                    speakText(t.heroHeadline + ' ' + t.heroSub, lang)
-                  }
-                >
+                <button onClick={() => speakText('home', lang)}>
                   <Volume2 size={17} />
                   {t.voiceGuide}
                 </button>{' '}
-                &bull; Demo uses sample data
+                {w('• Demo uses sample data')}
               </div>
               {error && !login.current?.open && <p role="alert">{error}</p>}
             </section>
@@ -285,7 +276,7 @@ export function AuthScreen({ lang, onChangeLang, onAuthenticated }: Props) {
             <div className="services">
               {features.map(([Icon, title, caption], i) => (
                 <button
-                  key={title}
+                  key={w(title)}
                   onClick={() => {
                     selectFeature(i);
                     info.current?.showModal();
@@ -293,8 +284,8 @@ export function AuthScreen({ lang, onChangeLang, onAuthenticated }: Props) {
                 >
                   <Icon size={29} strokeWidth={1.6} />
                   <span>
-                    {title}
-                    <small>{caption}</small>
+                    {w(title)}
+                    <small>{w(caption)}</small>
                   </span>
                 </button>
               ))}
@@ -303,15 +294,11 @@ export function AuthScreen({ lang, onChangeLang, onAuthenticated }: Props) {
         )}
       </div>
       <dialog ref={info} aria-label="Feature details">
-        <button
-          className="close"
-          aria-label="Close"
-          onClick={() => info.current?.close()}
-        >
+        <button className="close" aria-label="Close" onClick={() => info.current?.close()}>
           <X />
         </button>
-        <h2>{features[feature][1]}</h2>
-        <p className="my-5">{features[feature][3]}</p>
+        <h2>{w(features[feature][1])}</h2>
+        <p className="my-5">{w(features[feature][3])}</p>
         <button
           className="text-lime-300"
           disabled={loading}
@@ -320,7 +307,7 @@ export function AuthScreen({ lang, onChangeLang, onAuthenticated }: Props) {
             void handleDemo();
           }}
         >
-          Explore Village Demo (sample data)
+          {w('Explore Village Demo')}
         </button>
       </dialog>
       <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6 space-y-12">
@@ -328,65 +315,48 @@ export function AuthScreen({ lang, onChangeLang, onAuthenticated }: Props) {
         {showTracker && (
           <section className="rounded-3xl border border-[#22c55e]/30 bg-[#062c1e]/90 p-6 space-y-4 animate-fade-up">
             <div className="flex items-center justify-between">
-              <h2 className="text-base font-bold text-[#f8f6f0]">
-                Track Submitted Emergency Report
-              </h2>
+              <h2 className="text-base font-bold text-[#f8f6f0]">{w('Track Submitted Emergency Report')}</h2>
               <button
                 onClick={() => navigate('home')}
                 className="text-xs text-[#e7e0d0]/70 hover:text-white cursor-pointer"
               >
-                Close
+                {w('Close')}
               </button>
             </div>
-            <form
-              onSubmit={handleTrackLookup}
-              className="grid grid-cols-1 gap-3 sm:grid-cols-3"
-            >
+            <form onSubmit={handleTrackLookup} className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <input
                 required
                 value={trackCode}
                 onChange={(e) => setTrackCode(e.target.value)}
-                placeholder="Case ID (e.g. CSOS-2026-0006)"
+                placeholder={w('Case ID (e.g. CSOS-2026-0006)')}
                 className={inputClass}
               />
               <input
                 required
                 value={trackPhone}
                 onChange={(e) => setTrackPhone(e.target.value)}
-                placeholder="Phone Number"
+                placeholder={w('Phone Number')}
                 className={inputClass}
               />
               <button
                 type="submit"
                 className="min-h-[44px] rounded-xl bg-[#22c55e] px-4 py-2 text-sm font-bold text-[#031811] hover:bg-[#a3e635] cursor-pointer"
               >
-                Check Status
+                {w('Check Status')}
               </button>
             </form>
-            {trackError && (
-              <p className="text-xs text-[#fb7185]">{trackError}</p>
-            )}
+            {trackError && <p className="text-xs text-[#fb7185]">{trackError}</p>}
             {trackedCase && (
               <div className="rounded-2xl border border-[#a3e635]/30 bg-[#031811] p-4 text-xs space-y-1">
                 <p className="font-bold text-[#a3e635]">
                   {trackedCase.case_code} — {trackedCase.crop_name} (
-                  {trackedCase.expert_corrected_problem ||
-                    trackedCase.predicted_problem_name}
-                  )
+                  {trackedCase.expert_corrected_problem || trackedCase.predicted_problem_name})
                 </p>
                 <p>
-                  Severity:{' '}
-                  <strong className="uppercase">
-                    {trackedCase.severity_level}
-                  </strong>{' '}
-                  • Expert Verified:{' '}
-                  <strong>
-                    {trackedCase.expert_verified ? 'Yes' : 'Pending Review'}
-                  </strong>
+                  Severity: <strong className="uppercase">{trackedCase.severity_level}</strong> • Expert
+                  Verified: <strong>{trackedCase.expert_verified ? 'Yes' : 'Pending Review'}</strong>
                 </p>
-                {trackedCase.expert_notes && (
-                  <p>Expert Notes: {trackedCase.expert_notes}</p>
-                )}
+                {trackedCase.expert_notes && <p>Expert Notes: {trackedCase.expert_notes}</p>}
               </div>
             )}
           </section>
@@ -400,9 +370,12 @@ export function AuthScreen({ lang, onChangeLang, onAuthenticated }: Props) {
                 onClick={() => setShowEmergencyWizard(false)}
                 className="text-xs font-semibold text-[#e7e0d0]/80 hover:text-white cursor-pointer"
               >
-                ← Back to Homepage
+                {w('← Back to Homepage')}
               </button>
             </div>
+            {import.meta.env.VITE_PERSISTENT !== 'true' && (
+              <p className="text-amber-200 text-sm">{w('Temporary storage. Use fictional details only.')}</p>
+            )}
             <CropSosView
               cases={[]}
               experts={[]}
@@ -420,40 +393,33 @@ export function AuthScreen({ lang, onChangeLang, onAuthenticated }: Props) {
         )}
 
         <dialog ref={login} aria-label="Live workspace">
-          <button
-            className="close"
-            aria-label="Close"
-            onClick={() => login.current?.close()}
-          >
+          <button className="close" aria-label="Close" onClick={() => login.current?.close()}>
             <X />
           </button>
           <div className="space-y-4">
-            <h2>Live Workspace</h2>
-            <p className="text-sm">
-              Sign in or register to work with real village records.
-            </p>
+            <h2>{w('Live Workspace')}</h2>
+            {import.meta.env.VITE_PERSISTENT !== 'true' && (
+              <p className="text-amber-200 text-sm">{w('Temporary storage. Use fictional details only.')}</p>
+            )}
+            <p className="text-sm">{w('Sign in or register to work with real village records.')}</p>
             <div className="flex rounded-xl border border-[#22c55e]/20 bg-[#031811] p-1 text-xs">
               <button
                 type="button"
                 onClick={() => setMode('login')}
                 className={`min-h-[38px] flex-1 rounded-lg font-medium cursor-pointer ${
-                  mode === 'login'
-                    ? 'bg-[#22c55e] text-[#031811] font-bold'
-                    : 'text-[#e7e0d0]'
+                  mode === 'login' ? 'bg-[#22c55e] text-[#031811] font-bold' : 'text-[#e7e0d0]'
                 }`}
               >
-                Sign In
+                {w('Sign In')}
               </button>
               <button
                 type="button"
                 onClick={() => setMode('register')}
                 className={`min-h-[38px] flex-1 rounded-lg font-medium cursor-pointer ${
-                  mode === 'register'
-                    ? 'bg-[#22c55e] text-[#031811] font-bold'
-                    : 'text-[#e7e0d0]'
+                  mode === 'register' ? 'bg-[#22c55e] text-[#031811] font-bold' : 'text-[#e7e0d0]'
                 }`}
               >
-                Create Real Account
+                {w('Create Real Account')}
               </button>
             </div>
 
@@ -470,7 +436,7 @@ export function AuthScreen({ lang, onChangeLang, onAuthenticated }: Props) {
                     required
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    placeholder="Full Name"
+                    placeholder={w('Full Name')}
                     className={inputClass}
                   />
                   <div className="grid grid-cols-2 gap-2">
@@ -478,30 +444,44 @@ export function AuthScreen({ lang, onChangeLang, onAuthenticated }: Props) {
                       required
                       value={district}
                       onChange={(e) => setDistrict(e.target.value)}
-                      placeholder="District"
+                      placeholder={w('District')}
                       className={inputClass}
                     />
                     <input
                       required
                       value={village}
                       onChange={(e) => setVillage(e.target.value)}
-                      placeholder="Village"
+                      placeholder={w('Village')}
                       className={inputClass}
                     />
                   </div>
                   <select
                     value={role}
-                    onChange={(e) =>
-                      setRole(
-                        e.target.value as 'farmer' | 'volunteer',
-                      )
-                    }
+                    onChange={(e) => setRole(e.target.value as 'farmer' | 'volunteer' | 'applicant')}
                     className={inputClass}
                   >
-                    <option value="volunteer">Gram Sahayak / Volunteer</option>
-                    <option value="farmer">Farmer</option>
-
+                    <option value="volunteer">{w('Gram Sahayak / Volunteer')}</option>
+                    <option value="farmer">{w('Farmer')}</option>
+                    <option value="applicant">{w('Expert application')}</option>
                   </select>
+                  {role !== 'farmer' && (
+                    <>
+                      <textarea
+                        className={inputClass}
+                        value={application}
+                        onChange={(e) => setApplication(e.target.value)}
+                        required
+                        minLength={8}
+                        maxLength={440}
+                        placeholder={w('Organisation, state, mandal, qualifications and specialisation')}
+                      />
+                      <p className="text-xs">
+                        {w(
+                          'Staff access requires independent verification. Only your own records are available until approval.',
+                        )}
+                      </p>
+                    </>
+                  )}
                 </>
               )}
               <input
@@ -509,7 +489,7 @@ export function AuthScreen({ lang, onChangeLang, onAuthenticated }: Props) {
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="Email"
+                placeholder={w('Email')}
                 className={inputClass}
               />
               <input
@@ -518,7 +498,7 @@ export function AuthScreen({ lang, onChangeLang, onAuthenticated }: Props) {
                 minLength={6}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="Password"
+                placeholder={w('Password')}
                 className={inputClass}
               />
               {mode === 'register' && (
@@ -530,8 +510,9 @@ export function AuthScreen({ lang, onChangeLang, onAuthenticated }: Props) {
                     className="mt-0.5"
                   />
                   <span>
-                    I consent to storing crop reports &amp; photos for diagnosis
-                    and anonymised village alerts (DPDP-aligned).
+                    {w(
+                      'I consent to storing crop reports & photos for diagnosis and anonymised village alerts.',
+                    )}
                   </span>
                 </label>
               )}
@@ -540,7 +521,7 @@ export function AuthScreen({ lang, onChangeLang, onAuthenticated }: Props) {
                 disabled={loading}
                 className="min-h-[44px] w-full rounded-xl bg-[#22c55e] py-2.5 text-sm font-bold text-[#031811] hover:bg-[#a3e635] cursor-pointer"
               >
-                {mode === 'login' ? 'Sign In' : 'Create Account'}
+                {mode === 'login' ? w('Sign In') : w('Create Account')}
               </button>
             </form>
           </div>
@@ -555,32 +536,23 @@ export function AuthScreen({ lang, onChangeLang, onAuthenticated }: Props) {
               <div className="space-y-1.5">
                 <div className="flex items-center gap-2 text-sm font-bold text-[#a3e635]">
                   <Stethoscope className="h-4 w-4" />
-                  1. Guided 6-Step Reporting
+                  1. {w('Guided CropSOS Reporting')}
                 </div>
-                <p className="text-xs leading-relaxed text-[#e7e0d0]/80">
-                  Capture multi-angle field photos, record voice symptoms in
-                  Telugu/Hindi/English, and log soil type—even on slow networks.
-                </p>
+                <p className="text-xs leading-relaxed text-[#e7e0d0]/80">{w(features[0][3])}</p>
               </div>
               <div className="space-y-1.5">
                 <div className="flex items-center gap-2 text-sm font-bold text-[#22c55e]">
                   <CheckCircle2 className="h-4 w-4" />
-                  2. Scientific &amp; Expert Verification
+                  2. {w('Expert Network')}
                 </div>
-                <p className="text-xs leading-relaxed text-[#e7e0d0]/80">
-                  Check the available evidence and safety notes, then request
-                  expert review if the diagnosis is uncertain.
-                </p>
+                <p className="text-xs leading-relaxed text-[#e7e0d0]/80">{w(features[2][3])}</p>
               </div>
               <div className="space-y-1.5">
                 <div className="flex items-center gap-2 text-sm font-bold text-amber-300">
                   <Clock className="h-4 w-4" />
-                  3. Recovery &amp; 72h PMFBY Claims
+                  3. {w('Crop Recovery')}
                 </div>
-                <p className="text-xs leading-relaxed text-[#e7e0d0]/80">
-                  Track Day 3/7/14 crop recovery alongside Before/After photo
-                  evidence and 72-hour storm-damage checklists.
-                </p>
+                <p className="text-xs leading-relaxed text-[#e7e0d0]/80">{w(features[4][3])}</p>
               </div>
             </section>
 
@@ -588,7 +560,7 @@ export function AuthScreen({ lang, onChangeLang, onAuthenticated }: Props) {
             <section id="questions" className="space-y-4">
               <div className="flex items-center gap-2 text-[#a3e635] text-xs font-semibold uppercase tracking-wider">
                 <HelpCircle className="h-4 w-4" />
-                Transparency, Safety &amp; How It Works
+                {w('FAQs')}
               </div>
               <div className="space-y-2">
                 {FAQS.map((item, idx) => {
@@ -603,7 +575,7 @@ export function AuthScreen({ lang, onChangeLang, onAuthenticated }: Props) {
                         onClick={() => setOpenFaq(isOpen ? null : idx)}
                         className="flex min-h-[48px] w-full items-center justify-between px-4 py-3 text-left text-sm font-semibold text-[#f8f6f0] cursor-pointer"
                       >
-                        <span>{item.q}</span>
+                        <span>{w(item.q)}</span>
                         <ChevronDown
                           className={`h-4 w-4 text-[#a3e635] shrink-0 transition-transform ${
                             isOpen ? 'rotate-180' : ''
@@ -612,7 +584,7 @@ export function AuthScreen({ lang, onChangeLang, onAuthenticated }: Props) {
                       </button>
                       {isOpen && (
                         <div className="px-4 pb-3.5 text-xs leading-relaxed text-[#e7e0d0]/85 border-t border-[#22c55e]/15 pt-2.5">
-                          {item.a}
+                          {w(item.a)}
                         </div>
                       )}
                     </div>

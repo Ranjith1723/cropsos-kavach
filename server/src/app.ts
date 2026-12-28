@@ -1,3 +1,4 @@
+import { normalizeImages } from './images.js';
 import { createDatabase } from './db.js';
 import { seedDatabase } from './seed.js';
 import { randomUUID } from 'node:crypto';
@@ -60,15 +61,16 @@ function writeAuditLog(
   action: string,
   entityType: string,
   entityId: number,
-  details: string
+  details: string,
 ): void {
   db.prepare(
     `INSERT INTO audit_logs (actor_user_id, actor_role, action, entity_type, entity_id, details)
-     VALUES (?, ?, ?, ?, ?, ?)`
+     VALUES (?, ?, ?, ?, ?, ?)`,
   ).run(actorUserId, actorRole, action, entityType, entityId, details);
 }
 
 const registerSchema = z.object({
+  application: z.string().trim().max(480).default(''),
   name: z.string().min(2).max(80),
   email: z.string().email(),
   password: z.string().min(6).max(128),
@@ -101,6 +103,8 @@ const diagnoseSchema = z.object({
 });
 
 const createCaseSchema = z.object({
+  request_id: z.string().uuid().optional(),
+  consent_given: z.literal(true).optional(),
   farmer_name: z.string().min(1).max(80),
   contact_phone: z.string().max(20).default(''),
   district: z.string().min(1).max(60),
@@ -135,6 +139,7 @@ const outcomeSchema = z.object({
 });
 
 const followupSchema = z.object({
+  treatment: z.string().max(300).default(''),
   followup_day: z.number().int().min(1).max(90),
   condition_status: z.enum(['improved', 'same', 'worsened', 'recovered']),
   observations: z.string().max(500).default(''),
@@ -146,6 +151,8 @@ const escalateSchema = z.object({
 });
 
 const expertReviewSchema = z.object({
+  review_status: z.enum(['reviewed', 'needs_information', 'follow_up', 'closed']).default('reviewed'),
+  next_visit: z.union([z.literal(''), z.string().date()]).default(''),
   corrected_problem: z.string().min(2).max(120),
   expert_notes: z.string().min(3).max(1000),
 });
@@ -160,13 +167,17 @@ const stormAdviceSchema = z.object({
 });
 
 const createClaimSchema = z.object({
+  report_category: z.enum(['unknown', 'localized', 'post_harvest']).default('unknown'),
   farmer_name: z.string().min(1).max(80),
   district: z.string().min(1).max(60),
   village: z.string().min(1).max(60),
   pincode: z.string().min(4).max(10),
   crop_name: z.string().min(1).max(60),
   calamity_type: z.enum(['cyclone', 'heavy_rain', 'hailstorm', 'waterlogging']),
-  calamity_timestamp: z.string().min(10),
+  calamity_timestamp: z
+    .string()
+    .datetime({ offset: true })
+    .refine((v) => Date.parse(v) <= Date.now() + 60000),
   survey_number: z.string().min(1).max(40),
   policy_number: z.string().max(60).default(''),
   affected_acres: z.number().min(0.1).max(500),
@@ -181,12 +192,12 @@ function insertCaseRecord(
   userId: number,
   isDemoFlag: number,
   d: z.infer<typeof createCaseSchema>,
-  actorRole: string
+  actorRole: string,
 ) {
   const allRows = db
     .prepare('SELECT * FROM crop_cases WHERE is_demo = ?')
     .all(isDemoFlag) as unknown as RawCropCaseRow[];
-  const historicalCases = allRows.map(parseCaseRow);
+  const historicalCases = isDemoFlag ? allRows.map(parseCaseRow) : [];
   const primaryPhoto = d.photos[0] || d.photo_data || '';
   const photoList = d.photos.length > 0 ? d.photos : primaryPhoto ? [primaryPhoto] : [];
 
@@ -201,12 +212,11 @@ function insertCaseRecord(
       is_spreading: d.is_spreading,
       affected_area_acres: d.affected_area_acres,
     },
-    historicalCases
+    historicalCases,
   );
 
   const top = diagnoses[0];
-  const chosenTreatment =
-    top.treatments.find((t) => t.id === d.selected_treatment_id) ?? top.treatments[0];
+  const chosenTreatment = top.treatments.find((t) => t.id === d.selected_treatment_id);
 
   const result = db
     .prepare(
@@ -216,7 +226,7 @@ function insertCaseRecord(
         symptoms_json, description, photo_data, photos_json,
         predicted_problem_id, predicted_problem_name, confidence_score, severity_level, severity_reason,
         selected_treatment_id, selected_treatment_name, is_demo
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       userId,
@@ -242,15 +252,19 @@ function insertCaseRecord(
       top.confidence_score,
       top.severity,
       top.severity_reason,
-      d.selected_treatment_id || chosenTreatment?.id || '',
-      d.selected_treatment_name || chosenTreatment?.name || '',
-      isDemoFlag
+      chosenTreatment?.id || '',
+      chosenTreatment?.name || '',
+      isDemoFlag,
     );
 
   const insertedId = Number(result.lastInsertRowid);
   const prefix = isDemoFlag ? 'DEMO' : 'CSOS';
   const caseCode = `${prefix}-${new Date().getFullYear()}-${isDemoFlag ? String(insertedId).padStart(4, '0') : randomUUID().slice(0, 13).toUpperCase()}`;
-  db.prepare('UPDATE crop_cases SET case_code = ? WHERE id = ?').run(caseCode, insertedId);
+  db.prepare('UPDATE crop_cases SET case_code = ?,request_id=? WHERE id = ?').run(
+    caseCode,
+    d.request_id ?? null,
+    insertedId,
+  );
 
   writeAuditLog(
     db,
@@ -259,7 +273,7 @@ function insertCaseRecord(
     'CASE_CREATED',
     'crop_case',
     insertedId,
-    `Created ${caseCode} for ${d.crop_name} (${top.problem_name})`
+    `Created ${caseCode} for ${d.crop_name} (${top.problem_name})`,
   );
 
   const created = db
@@ -270,7 +284,11 @@ function insertCaseRecord(
 
 export function createApp(db: DatabaseSync) {
   const app = express();
-  app.use(cors());
+  app.use(cors({ origin: false }));
+  app.use('/api', (_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    next();
+  });
   app.use(express.json({ limit: '10mb' }));
 
   app.use((_req, res, next) => {
@@ -282,10 +300,15 @@ export function createApp(db: DatabaseSync) {
 
   app.use('/api', createRateLimiter(240, 60_000));
 
-
   // Each visitor gets an independent database. No demo request falls through to live routes.
+  app.use('/api/auth/login', createRateLimiter(30, 60000));
+  app.use('/api/emergency/track', createRateLimiter(30, 60000));
+  app.use('/api', normalizeImages);
   const live = workspaceRoutes(db);
-  const sessions = new Map<string, { db: DatabaseSync; routes: ReturnType<typeof workspaceRoutes>; until: number }>();
+  const sessions = new Map<
+    string,
+    { db: DatabaseSync; routes: ReturnType<typeof workspaceRoutes>; until: number }
+  >();
   function discard(token: string) {
     sessions.get(token)?.db.close();
     sessions.delete(token);
@@ -306,12 +329,16 @@ export function createApp(db: DatabaseSync) {
     seedDatabase(sandbox);
     const user = sandbox.prepare('SELECT * FROM users WHERE is_demo = 1').get() as unknown as User;
     const token = signToken(user.id, user.role, true);
-    sessions.set(token, { db: sandbox, routes: workspaceRoutes(sandbox), until: Date.now()+1800000 });
+    sessions.set(token, { db: sandbox, routes: workspaceRoutes(sandbox), until: Date.now() + 1800000 });
     res.json({ token, user: toPublicUser(user) });
   });
 
   app.use((req, res, next) => {
     const token = req.headers.authorization?.slice(7);
+    if (token && !verifyToken(token)) {
+      res.status(401).json({ error: 'Session expired. Sign in again.' });
+      return;
+    }
     if (!token || !verifyToken(token)?.isDemo) return live(req, res, next);
     const session = sessions.get(token);
     if (!session || session.until <= Date.now()) {
@@ -322,7 +349,7 @@ export function createApp(db: DatabaseSync) {
       res.status(403).json({ error: 'Exit demo before using live services.' });
       return;
     }
-    session.until = Date.now()+1800000;
+    session.until = Date.now() + 1800000;
     session.routes(req, res, next);
   });
   return app;
@@ -330,40 +357,65 @@ export function createApp(db: DatabaseSync) {
 
 function workspaceRoutes(db: DatabaseSync) {
   const app = express.Router();
-  const requireAuth: typeof authenticate = (req, res, next) => authenticate(req, res, () => {
-    const account = db.prepare('SELECT role, is_demo, approved FROM users WHERE id = ?').get(req.userId!);
-    if (!account || account.role !== req.userRole || account.is_demo !== Number(req.isDemo)) {
-      res.status(401).json({ error: 'Session changed. Please sign in again.' });
-      return;
-    }
-    if (!req.isDemo && ['expert', 'admin'].includes(req.userRole!) && !account.approved) {
-      res.status(403).json({ error: 'Staff verification required.' });
-      return;
-    }
-    next();
-  });
+  const requireAuth: typeof authenticate = (req, res, next) =>
+    authenticate(req, res, () => {
+      const account = db.prepare('SELECT role, is_demo, approved FROM users WHERE id = ?').get(req.userId!);
+      if (!account || account.role !== req.userRole || account.is_demo !== Number(req.isDemo)) {
+        res.status(401).json({ error: 'Session changed. Please sign in again.' });
+        return;
+      }
+      if (!req.isDemo && ['expert', 'admin'].includes(req.userRole!) && !account.approved) {
+        res.status(403).json({ error: 'Staff verification required.' });
+        return;
+      }
+      next();
+    });
 
   function canView(req: AuthedRequest, row: RawCropCaseRow) {
     if (Number(req.isDemo) !== row.is_demo) return false;
-    if (req.isDemo || req.userRole === 'admin' || row.user_id === req.userId) return true;
-    return req.userRole === 'expert' && Boolean(db.prepare(
-      'SELECT 1 FROM users WHERE id = ? AND district = ? COLLATE NOCASE'
-    ).get(req.userId!, row.district));
+    if (req.isDemo || row.user_id === req.userId) return true;
+    if (req.userRole === 'expert')
+      return Boolean(
+        db
+          .prepare('SELECT id FROM experts WHERE id=? AND account_id=? AND is_demo=0')
+          .get(row.escalated_expert_id, req.userId!),
+      );
+    if (req.userRole !== 'volunteer' && req.userRole !== 'admin') return false;
+    return Boolean(
+      db
+        .prepare(
+          `SELECT 1 FROM assignments a
+      JOIN users u ON u.id=a.user_id AND u.approved=1 AND u.organisation=a.organisation
+      JOIN users owner ON owner.id=? AND owner.organisation=a.organisation
+      WHERE a.user_id=? AND a.district=? AND a.village=? AND a.organisation<>''`,
+        )
+        .get(row.user_id, req.userId!, row.district, row.village),
+    );
   }
 
   app.use('/api/cases/:id/:operation', requireAuth, (req: AuthedRequest, res, next) => {
-    const row = db.prepare('SELECT * FROM crop_cases WHERE id = ?').get(Number(req.params.id)) as unknown as RawCropCaseRow;
+    const row = db
+      .prepare('SELECT * FROM crop_cases WHERE id = ?')
+      .get(Number(req.params.id)) as unknown as RawCropCaseRow;
     if (!row || !canView(req, row)) {
       res.status(404).json({ error: 'Case not found' });
       return;
     }
-    if (String(req.params.operation).toLowerCase() === 'expert-review' && !req.isDemo && req.userRole !== 'expert') {
+    if (
+      String(req.params.operation).toLowerCase() === 'expert-review' &&
+      !req.isDemo &&
+      (req.userRole !== 'expert' ||
+        !db
+          .prepare('SELECT 1 FROM experts WHERE id=? AND account_id=?')
+          .get(row.escalated_expert_id, req.userId!))
+    ) {
       res.status(403).json({ error: 'Verified expert required' });
       return;
     }
     next();
   });
   app.get('/api/health', (_req, res) => {
+    db.prepare('SELECT 1 FROM users LIMIT 1').get();
     res.json({ status: 'ok', timestamp: new Date().toISOString() });
   });
 
@@ -374,8 +426,7 @@ function workspaceRoutes(db: DatabaseSync) {
       res.status(400).json({ error: 'Validation failed', details: parsed.error.flatten() });
       return;
     }
-    const { name, email, password, role, district, village, preferred_language, consent_given } =
-      parsed.data;
+    const { name, email, password, role, district, village, preferred_language, consent_given } = parsed.data;
     if (email.toLowerCase() === 'demo@cropsos.in' || email.toLowerCase().endsWith('@guest.cropsos.in')) {
       res.status(400).json({ error: 'Reserved address' });
       return;
@@ -388,7 +439,7 @@ function workspaceRoutes(db: DatabaseSync) {
     const result = db
       .prepare(
         `INSERT INTO users (name, email, password_hash, role, district, village, preferred_language, consent_given, is_demo)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)`
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)`,
       )
       .run(
         name,
@@ -398,9 +449,13 @@ function workspaceRoutes(db: DatabaseSync) {
         district,
         village,
         preferred_language,
-        consent_given ? 1 : 0
+        consent_given ? 1 : 0,
       );
 
+    db.prepare('UPDATE users SET application=? WHERE id=?').run(
+      parsed.data.application,
+      result.lastInsertRowid,
+    );
     const user = db
       .prepare('SELECT * FROM users WHERE id = ?')
       .get(Number(result.lastInsertRowid)) as unknown as User;
@@ -420,7 +475,10 @@ function workspaceRoutes(db: DatabaseSync) {
       res.status(401).json({ error: 'Invalid email or password' });
       return;
     }
-    if (['expert', 'admin'].includes(user.role) && !db.prepare('SELECT id FROM users WHERE id=? AND approved=1').get(user.id)) {
+    if (
+      ['expert', 'admin'].includes(user.role) &&
+      !db.prepare('SELECT id FROM users WHERE id=? AND approved=1').get(user.id)
+    ) {
       res.status(403).json({ error: 'Staff verification required.' });
       return;
     }
@@ -454,7 +512,7 @@ function workspaceRoutes(db: DatabaseSync) {
     db.prepare('UPDATE users SET preferred_language = ?, consent_given = ? WHERE id = ?').run(
       nextLang,
       nextConsent,
-      req.userId!
+      req.userId!,
     );
     const updated = db.prepare('SELECT * FROM users WHERE id = ?').get(req.userId!) as unknown as User;
     res.json({ user: toPublicUser(updated) });
@@ -467,10 +525,7 @@ function workspaceRoutes(db: DatabaseSync) {
       res.status(400).json({ error: 'Validation failed', details: parsed.error.flatten() });
       return;
     }
-    const allRows = db
-      .prepare('SELECT * FROM crop_cases WHERE is_demo = 0')
-      .all() as unknown as RawCropCaseRow[];
-    const diagnoses = diagnoseCropProblem(parsed.data, allRows.map(parseCaseRow));
+    const diagnoses = diagnoseCropProblem(parsed.data, []);
     res.json({ diagnoses });
   });
 
@@ -481,15 +536,19 @@ function workspaceRoutes(db: DatabaseSync) {
       return;
     }
     const d = parsed.data;
+    if (d.request_id && db.prepare('SELECT 1 FROM crop_cases WHERE request_id=?').get(d.request_id)) {
+      res.status(409).json({ error: 'This report was already received. Check your saved case ID.' });
+      return;
+    }
     const guestEmail = `emergency_${randomUUID()}@guest.cropsos.in`;
-    let guestUser = db
-      .prepare('SELECT * FROM users WHERE email = ?')
-      .get(guestEmail) as unknown as User | undefined;
+    let guestUser = db.prepare('SELECT * FROM users WHERE email = ?').get(guestEmail) as unknown as
+      | User
+      | undefined;
     if (!guestUser) {
       const uRes = db
         .prepare(
           `INSERT INTO users (name, email, password_hash, role, district, village, preferred_language, consent_given, is_demo)
-           VALUES (?, ?, ?, 'farmer', ?, ?, 'te', 1, 0)`
+           VALUES (?, ?, ?, 'farmer', ?, ?, 'te', 1, 0)`,
         )
         .run(d.farmer_name, guestEmail, hashPassword(randomUUID()), d.district, d.village);
       guestUser = db
@@ -515,15 +574,33 @@ function workspaceRoutes(db: DatabaseSync) {
     }
     const row = db
       .prepare(
-        'SELECT * FROM crop_cases WHERE UPPER(case_code) = UPPER(?) AND contact_phone = ? AND is_demo = 0'
+        'SELECT * FROM crop_cases WHERE UPPER(case_code) = UPPER(?) AND contact_phone = ? AND is_demo = 0',
       )
       .get(caseCode, phone) as unknown as RawCropCaseRow | undefined;
     if (!row) {
       res.status(404).json({ error: 'No matching emergency report found' });
       return;
     }
-    const { case_code, crop_name, predicted_problem_name, expert_corrected_problem, severity_level, expert_verified, expert_notes } = row;
-    res.json({ crop_case: { case_code, crop_name, predicted_problem_name, expert_corrected_problem, severity_level, expert_verified, expert_notes } });
+    const {
+      case_code,
+      crop_name,
+      predicted_problem_name,
+      expert_corrected_problem,
+      severity_level,
+      expert_verified,
+      expert_notes,
+    } = row;
+    res.json({
+      crop_case: {
+        case_code,
+        crop_name,
+        predicted_problem_name,
+        expert_corrected_problem,
+        severity_level,
+        expert_verified,
+        expert_notes,
+      },
+    });
   });
 
   // --- CropSOS Authenticated Diagnosis & Cases (Demo & Real Data Strictly Isolated) ---
@@ -537,21 +614,24 @@ function workspaceRoutes(db: DatabaseSync) {
     const allRows = db
       .prepare('SELECT * FROM crop_cases WHERE is_demo = ?')
       .all(isDemoFlag) as unknown as RawCropCaseRow[];
-    const diagnoses = diagnoseCropProblem(parsed.data, allRows.map(parseCaseRow));
+    const diagnoses = diagnoseCropProblem(
+      parsed.data,
+      allRows.filter((row) => row.is_demo === 1).map(parseCaseRow),
+    );
     res.json({ diagnoses });
   });
 
   app.get('/api/cases', requireAuth, (req: AuthedRequest, res) => {
     const isDemoFlag = req.isDemo ? 1 : 0;
     const rows =
-      req.userRole === 'expert' || req.userRole === 'admin' || req.isDemo
+      req.userRole !== 'farmer' || req.isDemo
         ? (db
             .prepare('SELECT * FROM crop_cases WHERE is_demo = ? ORDER BY id DESC')
             .all(isDemoFlag) as unknown as RawCropCaseRow[])
         : (db
             .prepare('SELECT * FROM crop_cases WHERE is_demo = 0 AND user_id = ? ORDER BY id DESC')
             .all(req.userId!) as unknown as RawCropCaseRow[]);
-    res.json({ cases: rows.filter(row => canView(req, row)).map(parseCaseRow) });
+    res.json({ cases: rows.filter((row) => canView(req, row)).map(parseCaseRow) });
   });
 
   app.post('/api/cases', requireAuth, (req: AuthedRequest, res) => {
@@ -561,13 +641,20 @@ function workspaceRoutes(db: DatabaseSync) {
       return;
     }
     const isDemoFlag = req.isDemo ? 1 : 0;
-    const created = insertCaseRecord(
-      db,
-      req.userId!,
-      isDemoFlag,
-      parsed.data,
-      req.userRole || 'volunteer'
-    );
+    if (!req.isDemo && !parsed.data.consent_given) {
+      res.status(400).json({ error: 'Farmer consent required.' });
+      return;
+    }
+    if (parsed.data.request_id) {
+      const prior = db
+        .prepare('SELECT * FROM crop_cases WHERE user_id=? AND request_id=?')
+        .get(req.userId!, parsed.data.request_id) as unknown as RawCropCaseRow;
+      if (prior) {
+        res.json({ crop_case: parseCaseRow(prior) });
+        return;
+      }
+    }
+    const created = insertCaseRecord(db, req.userId!, isDemoFlag, parsed.data, req.userRole || 'volunteer');
     res.status(201).json(created);
   });
 
@@ -589,7 +676,7 @@ function workspaceRoutes(db: DatabaseSync) {
     db.prepare('UPDATE crop_cases SET outcome_status = ?, outcome_notes = ? WHERE id = ?').run(
       parsed.data.outcome_status,
       parsed.data.outcome_notes,
-      id
+      id,
     );
     writeAuditLog(
       db,
@@ -598,11 +685,9 @@ function workspaceRoutes(db: DatabaseSync) {
       'OUTCOME_LOGGED',
       'crop_case',
       id,
-      `Outcome set to ${parsed.data.outcome_status}`
+      `Outcome set to ${parsed.data.outcome_status}`,
     );
-    const updated = db
-      .prepare('SELECT * FROM crop_cases WHERE id = ?')
-      .get(id) as unknown as RawCropCaseRow;
+    const updated = db.prepare('SELECT * FROM crop_cases WHERE id = ?').get(id) as unknown as RawCropCaseRow;
     res.json({ crop_case: parseCaseRow(updated) });
   });
 
@@ -614,7 +699,17 @@ function workspaceRoutes(db: DatabaseSync) {
       res.status(400).json({ error: 'Invalid expert_id' });
       return;
     }
-    const expert = db.prepare('SELECT id FROM experts WHERE id = ? AND is_demo = ?').get(parsed.data.expert_id, isDemoFlag);
+    if (!req.isDemo && req.userRole === 'expert') {
+      res.status(403).json({ error: 'Only a case owner or coordinator can refer a case' });
+      return;
+    }
+    const expert = db
+      .prepare(
+        `SELECT e.id FROM experts e JOIN crop_cases c ON c.id=?
+      WHERE e.id=? AND e.is_demo=? AND e.available=1 AND (e.is_demo=1 OR
+      (e.district=c.district COLLATE NOCASE AND EXISTS(SELECT 1 FROM users u WHERE u.id=e.account_id AND u.approved=1 AND u.role='expert')))`,
+      )
+      .get(id, parsed.data.expert_id, isDemoFlag);
     if (!expert) {
       res.status(404).json({ error: 'Expert not found' });
       return;
@@ -633,11 +728,9 @@ function workspaceRoutes(db: DatabaseSync) {
       'CASE_ESCALATED',
       'crop_case',
       id,
-      `Escalated to expert #${parsed.data.expert_id}`
+      `Escalated to expert #${parsed.data.expert_id}`,
     );
-    const updated = db
-      .prepare('SELECT * FROM crop_cases WHERE id = ?')
-      .get(id) as unknown as RawCropCaseRow;
+    const updated = db.prepare('SELECT * FROM crop_cases WHERE id = ?').get(id) as unknown as RawCropCaseRow;
     res.json({ crop_case: parseCaseRow(updated) });
   });
 
@@ -645,6 +738,10 @@ function workspaceRoutes(db: DatabaseSync) {
     const id = Number(req.params.id);
     const isDemoFlag = req.isDemo ? 1 : 0;
     const parsed = expertReviewSchema.safeParse(req.body);
+    if (parsed.success && parsed.data.review_status === 'follow_up' && !parsed.data.next_visit) {
+      res.status(400).json({ error: 'Next visit required' });
+      return;
+    }
     if (!parsed.success) {
       res.status(400).json({ error: 'Validation failed', details: parsed.error.flatten() });
       return;
@@ -652,10 +749,18 @@ function workspaceRoutes(db: DatabaseSync) {
     const resUpd = db
       .prepare(
         `UPDATE crop_cases
-         SET expert_verified = 1, expert_corrected_problem = ?, expert_notes = ?
-         WHERE id = ? AND is_demo = ?`
+         SET review_status=?,next_visit=?,expert_verified = ?, expert_corrected_problem = ?, expert_notes = ?
+         WHERE id = ? AND is_demo = ?`,
       )
-      .run(parsed.data.corrected_problem, parsed.data.expert_notes, id, isDemoFlag);
+      .run(
+        parsed.data.review_status,
+        parsed.data.next_visit,
+        Number(parsed.data.review_status !== 'needs_information'),
+        parsed.data.review_status === 'needs_information' ? '' : parsed.data.corrected_problem,
+        parsed.data.expert_notes,
+        id,
+        isDemoFlag,
+      );
     if (resUpd.changes === 0) {
       res.status(404).json({ error: 'Case not found' });
       return;
@@ -667,15 +772,21 @@ function workspaceRoutes(db: DatabaseSync) {
       'EXPERT_REVIEWED',
       'crop_case',
       id,
-      `Verified/corrected problem: ${parsed.data.corrected_problem}`
+      `${parsed.data.review_status} / ${parsed.data.corrected_problem} / ${parsed.data.expert_notes} ${parsed.data.next_visit}`,
     );
-    const updated = db
-      .prepare('SELECT * FROM crop_cases WHERE id = ?')
-      .get(id) as unknown as RawCropCaseRow;
+    const updated = db.prepare('SELECT * FROM crop_cases WHERE id = ?').get(id) as unknown as RawCropCaseRow;
     res.json({ crop_case: parseCaseRow(updated) });
   });
 
   // --- Recovery Follow-Ups ---
+  app.get('/api/cases/:id/history', requireAuth, (req: AuthedRequest, res) => {
+    const events = db
+      .prepare(
+        "SELECT action,actor_role,created_at,details FROM audit_logs WHERE entity_type='crop_case' AND entity_id=? ORDER BY id DESC",
+      )
+      .all(Number(req.params.id));
+    res.json({ events });
+  });
   app.get('/api/cases/:id/followups', requireAuth, (req: AuthedRequest, res) => {
     const caseId = Number(req.params.id);
     const isDemoFlag = req.isDemo ? 1 : 0;
@@ -711,7 +822,7 @@ function workspaceRoutes(db: DatabaseSync) {
     const result = db
       .prepare(
         `INSERT INTO case_followups (case_id, user_id, followup_day, condition_status, observations, photo_data)
-         VALUES (?, ?, ?, ?, ?, ?)`
+         VALUES (?, ?, ?, ?, ?, ?)`,
       )
       .run(caseId, req.userId!, d.followup_day, d.condition_status, d.observations, d.photo_data);
 
@@ -719,6 +830,22 @@ function workspaceRoutes(db: DatabaseSync) {
       db.prepare(`UPDATE crop_cases SET outcome_status = 'recovered' WHERE id = ?`).run(caseId);
     }
 
+    db.prepare('UPDATE case_followups SET treatment=?,recorded_by=? WHERE id=?').run(
+      d.treatment,
+      req.userRole!,
+      result.lastInsertRowid,
+    );
+    if (d.condition_status === 'recovered')
+      db.prepare("UPDATE crop_cases SET outcome_status='recovered' WHERE id=?").run(caseId);
+    writeAuditLog(
+      db,
+      req.userId!,
+      req.userRole!,
+      'FOLLOW_UP',
+      'crop_case',
+      caseId,
+      'Day ' + d.followup_day + ' / ' + d.condition_status + ' / ' + d.observations,
+    );
     const created = db
       .prepare('SELECT * FROM case_followups WHERE id = ?')
       .get(Number(result.lastInsertRowid)) as unknown as CaseFollowup;
@@ -736,7 +863,7 @@ function workspaceRoutes(db: DatabaseSync) {
       parsed.data.crop_name,
       parsed.data.growth_stage,
       parsed.data.calamity_type,
-      parsed.data.soil_type
+      parsed.data.soil_type,
     );
     res.json({ advice });
   });
@@ -763,7 +890,7 @@ function workspaceRoutes(db: DatabaseSync) {
           user_id, farmer_name, district, village, pincode, crop_name,
           calamity_type, calamity_timestamp, survey_number, policy_number,
           affected_acres, estimated_loss_pct, before_photo, after_photo, notes, is_demo
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         req.userId!,
@@ -781,9 +908,22 @@ function workspaceRoutes(db: DatabaseSync) {
         d.before_photo,
         d.after_photo,
         d.notes,
-        isDemoFlag
+        isDemoFlag,
       );
 
+    db.prepare('UPDATE pmfby_claims SET report_category=? WHERE id=?').run(
+      d.report_category,
+      result.lastInsertRowid,
+    );
+    writeAuditLog(
+      db,
+      req.userId!,
+      req.userRole!,
+      'CLAIM_CREATED',
+      'pmfby_claim',
+      Number(result.lastInsertRowid),
+      d.report_category,
+    );
     const created = db
       .prepare('SELECT * FROM pmfby_claims WHERE id = ?')
       .get(Number(result.lastInsertRowid)) as unknown as PmfbyClaim;
@@ -801,10 +941,7 @@ function workspaceRoutes(db: DatabaseSync) {
       return;
     }
     const nowIso = new Date().toISOString();
-    db.prepare(`UPDATE pmfby_claims SET status = 'submitted', submitted_at = ? WHERE id = ?`).run(
-      nowIso,
-      id
-    );
+    db.prepare(`UPDATE pmfby_claims SET status = 'submitted', submitted_at = ? WHERE id = ?`).run(nowIso, id);
     writeAuditLog(
       db,
       req.userId!,
@@ -812,11 +949,9 @@ function workspaceRoutes(db: DatabaseSync) {
       'CLAIM_SUBMITTED',
       'pmfby_claim',
       id,
-      `Marked PMFBY claim #${id} submitted`
+      `Marked PMFBY claim #${id} submitted`,
     );
-    const updated = db
-      .prepare('SELECT * FROM pmfby_claims WHERE id = ?')
-      .get(id) as unknown as PmfbyClaim;
+    const updated = db.prepare('SELECT * FROM pmfby_claims WHERE id = ?').get(id) as unknown as PmfbyClaim;
     res.json({ claim: computeClaimCountdowns([updated])[0] });
   });
 
@@ -840,8 +975,20 @@ function workspaceRoutes(db: DatabaseSync) {
       ? (db
           .prepare('SELECT * FROM experts WHERE LOWER(district) = LOWER(?) AND is_demo = ?')
           .all(district, Number(req.isDemo)) as unknown as Expert[])
-      : (db.prepare('SELECT * FROM experts WHERE is_demo = ?').all(Number(req.isDemo)) as unknown as Expert[]);
-    res.json({ experts });
+      : (db
+          .prepare('SELECT * FROM experts WHERE is_demo = ?')
+          .all(Number(req.isDemo)) as unknown as Expert[]);
+    res.json({
+      experts: experts.filter(
+        (e) =>
+          req.isDemo ||
+          db
+            .prepare(
+              "SELECT 1 FROM users u JOIN experts e ON e.account_id=u.id WHERE e.id=? AND u.role='expert' AND u.approved=1",
+            )
+            .get(e.id),
+      ),
+    });
   });
 
   app.get('/api/audit-logs', requireAuth, (req: AuthedRequest, res) => {
@@ -850,8 +997,10 @@ function workspaceRoutes(db: DatabaseSync) {
       return;
     }
     const logs = db
-      .prepare('SELECT a.* FROM audit_logs a JOIN users u ON u.id = a.actor_user_id WHERE u.is_demo = 0 ORDER BY a.id DESC LIMIT 50')
-      .all() as unknown as AuditLog[];
+      .prepare(
+        'SELECT a.* FROM audit_logs a JOIN users u ON u.id = a.actor_user_id WHERE u.is_demo = 0 AND u.organisation <> ? AND u.organisation=(SELECT organisation FROM users WHERE id=?) ORDER BY a.id DESC LIMIT 50',
+      )
+      .all('', req.userId!) as unknown as AuditLog[];
     res.json({ logs });
   });
 
@@ -862,8 +1011,7 @@ function workspaceRoutes(db: DatabaseSync) {
       .prepare('SELECT * FROM crop_cases WHERE is_demo = ?')
       .all(isDemoFlag) as unknown as RawCropCaseRow[];
 
-
-    const visibleCases = allRows.filter(row => canView(req, row)).map(parseCaseRow);
+    const visibleCases = allRows.filter((row) => canView(req, row)).map(parseCaseRow);
 
     const claims = db
       .prepare('SELECT * FROM pmfby_claims WHERE user_id = ? AND is_demo = ?')
@@ -871,7 +1019,7 @@ function workspaceRoutes(db: DatabaseSync) {
 
     const claimsWithCountdown = computeClaimCountdowns(claims);
     const urgentClaimsCount = claimsWithCountdown.filter(
-      (c) => c.urgency_tier === 'critical' || c.urgency_tier === 'urgent'
+      (c) => c.urgency_tier === 'critical' || c.urgency_tier === 'urgent',
     ).length;
 
     const outbreaks = detectOutbreaks(visibleCases);
@@ -883,7 +1031,6 @@ function workspaceRoutes(db: DatabaseSync) {
     let recScore = 0;
     for (const c of resolvedCases) {
       if (c.outcome_status === 'recovered') recScore += 1;
-      else if (c.outcome_status === 'partial') recScore += 0.5;
     }
     const recoveryRate =
       resolvedCases.length >= 5 ? Math.round((recScore / resolvedCases.length) * 100) : null;
@@ -907,7 +1054,7 @@ function workspaceRoutes(db: DatabaseSync) {
         entry.recovered += 1;
         entry.score += 1;
       } else if (c.outcome_status === 'partial') {
-        entry.score += 0.5;
+        // Partial improvement is recorded separately from full recovery.
       } else if (c.outcome_status === 'failed') {
         entry.failed += 1;
       } else {

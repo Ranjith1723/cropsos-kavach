@@ -97,7 +97,7 @@ describe('CropSOS Kavach Analytics Engines', () => {
         pincode: '522236',
         crop_name: 'Paddy',
         calamity_type: 'cyclone',
-        calamity_timestamp: new Date(now - 65 * 60 * 60 * 1000).toISOString(),
+        report_category: 'localized', calamity_timestamp: new Date(now - 65 * 60 * 60 * 1000).toISOString(),
         survey_number: 'SY-1',
         policy_number: 'P1',
         affected_acres: 2,
@@ -125,7 +125,8 @@ describe('CropSOS Kavach Analytics Engines', () => {
       makeCase({ id: 3, farmer_name: 'OtherFarmer', village: 'V1', created_at: '2026-11-28 12:00:00' }),
     ];
 
-    const outbreaks = detectOutbreaks(cases, now);
+    expect(detectOutbreaks(cases,now)).toHaveLength(0);
+    const outbreaks = detectOutbreaks(cases.map(c=>({...c,is_demo:1})), now);
     expect(outbreaks).toHaveLength(1);
     expect(outbreaks[0].case_count).toBe(2); // Deduplicated SameFarmer!
     expect(outbreaks[0].status).toBe('suspected_cluster');

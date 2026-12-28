@@ -1,0 +1,20 @@
+# Reference only. The active free deployment still uses ../render.yaml.
+services:
+  - type: web
+    name: cropsos-kavach-pilot
+    runtime: node
+    plan: starter
+    buildCommand: npm ci --include=dev && npm --prefix server ci --include=dev && npm --prefix client ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    disk:
+      name: records
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: DB_PATH
+        value: /var/data/kavach.db
+      - key: JWT_SECRET
+        generateValue: true
+      - key: VITE_PERSISTENT
+        value: "true"
