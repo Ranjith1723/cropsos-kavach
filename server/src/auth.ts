@@ -2,7 +2,10 @@ import crypto from 'node:crypto';
 import type { Request, Response, NextFunction } from 'express';
 import type { PublicUser, User, UserRole } from './types.js';
 
-const TOKEN_SECRET = process.env.JWT_SECRET || 'cropsos-kavach-dev-secret';
+// This single-process deployment may recreate its database on restart.
+// Bind sessions to the running instance so reused row IDs cannot inherit access.
+const TOKEN_SECRET = crypto.createHmac('sha256', process.env.JWT_SECRET || crypto.randomBytes(32))
+  .update(crypto.randomBytes(32)).digest();
 
 export function hashPassword(password: string): string {
   const salt = crypto.randomBytes(16).toString('hex');
@@ -21,7 +24,7 @@ export function verifyPassword(password: string, storedHash: string): boolean {
 
 export function signToken(userId: number, role: UserRole = 'volunteer', isDemo: boolean = false): string {
   const payload = Buffer.from(
-    JSON.stringify({ sub: userId, role, isDemo, iat: Date.now() }),
+    JSON.stringify({ sub: userId, role, isDemo, iat: Date.now(), session: crypto.randomUUID() }),
     'utf8'
   ).toString('base64url');
   const sig = crypto
@@ -46,7 +49,7 @@ export function verifyToken(token: string): { sub: number; role: UserRole; isDem
   }
   try {
     const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
-    if (typeof parsed.sub === 'number') {
+    if (Number.isFinite(parsed.iat) && parsed.iat <= Date.now() && Date.now() - parsed.iat < 86400000 && typeof parsed.sub === 'number') {
       return { sub: parsed.sub, role: parsed.role || 'volunteer', isDemo: Boolean(parsed.isDemo) };
     }
     return null;

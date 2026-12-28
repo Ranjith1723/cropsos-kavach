@@ -175,7 +175,7 @@ export function KisanKavachView({
               Storm Survival &amp; 72-Hour PMFBY Documentation
             </h2>
             <p className="mt-1 text-sm text-[#e7e0d0]/75">
-              Land-specific pre-storm actions and 72-hour localized calamity documentation tracking
+              The 72-hour timer is a planning reminder. Confirm the applicable deadline with your insurer. This tool does not file claims.
             </p>
           </div>
 
@@ -199,7 +199,7 @@ export function KisanKavachView({
             </span>
           </div>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 text-[#e7e0d0]/90">
-            <span>✓ Report localized calamity within 72 hours of event</span>
+            <span>✓ Confirm your reporting window with your insurer</span>
             <span>✓ Timestamped Before/After field damage photographs</span>
             <span>✓ Land Survey / Khasra Number &amp; PMFBY Policy ID</span>
             <span>✓ Submit via official PMFBY Portal, Crop Insurance App, or CSC</span>
@@ -528,7 +528,7 @@ export function KisanKavachView({
                         onClick={() => handleSubmitClaim(claim.id)}
                         className="min-h-[40px] rounded-xl bg-[#22c55e] px-3.5 py-1.5 font-bold text-[#031811] hover:bg-[#a3e635] cursor-pointer"
                       >
-                        Mark Submitted
+                        Mark as reported externally
                       </button>
                     )}
                     <button

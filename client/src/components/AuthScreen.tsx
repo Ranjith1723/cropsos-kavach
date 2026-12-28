@@ -64,8 +64,8 @@ export function AuthScreen({ lang, onChangeLang, onAuthenticated }: Props) {
   const [password, setPassword] = useState('');
   const [district, setDistrict] = useState('Guntur');
   const [village, setVillage] = useState('Tadikonda');
-  const [role, setRole] = useState<'farmer' | 'volunteer' | 'expert'>(
-    'volunteer',
+  const [role, setRole] = useState<'farmer' | 'volunteer'>(
+    'farmer',
   );
   const [consentGiven, setConsentGiven] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -493,14 +493,14 @@ export function AuthScreen({ lang, onChangeLang, onAuthenticated }: Props) {
                     value={role}
                     onChange={(e) =>
                       setRole(
-                        e.target.value as 'farmer' | 'volunteer' | 'expert',
+                        e.target.value as 'farmer' | 'volunteer',
                       )
                     }
                     className={inputClass}
                   >
                     <option value="volunteer">Gram Sahayak / Volunteer</option>
                     <option value="farmer">Farmer</option>
-                    <option value="expert">Agricultural Expert (KVK)</option>
+
                   </select>
                 </>
               )}

@@ -3,7 +3,6 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { createDatabase } from './db.js';
-import { seedDatabase } from './seed.js';
 import { createApp } from './app.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -11,7 +10,7 @@ const dbPath = process.env.DB_PATH || path.resolve(__dirname, '../data/cropsos_k
 const port = Number(process.env.PORT || 4001);
 
 const db = createDatabase(dbPath);
-seedDatabase(db);
+// Sample records are seeded only in temporary demo sessions.
 
 const app = createApp(db);
 

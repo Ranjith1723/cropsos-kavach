@@ -20,8 +20,15 @@ export function RecoveryView({ cases, onRefresh }: Props) {
   const activeCase = cases.find((c) => c.id === selectedCaseId) ?? cases[0];
 
   useEffect(() => {
+    setFollowups([]);
+    setObservations('');
+    setPhotoData('');
     if (!activeCase) return;
-    api.getFollowups(activeCase.id).then((res) => setFollowups(res.followups));
+    let current = true;
+    api.getFollowups(activeCase.id).then((res) => {
+      if (current) setFollowups(res.followups);
+    }).catch(() => { if (current) setFollowups([]); });
+    return () => { current = false; };
   }, [activeCase?.id]);
 
   function handlePhoto(e: React.ChangeEvent<HTMLInputElement>) {
@@ -76,7 +83,7 @@ export function RecoveryView({ cases, onRefresh }: Props) {
         <select
           value={activeCase?.id || ''}
           onChange={(e) => setSelectedCaseId(Number(e.target.value))}
-          className="rounded-xl border border-[#22c55e]/30 bg-[#062c1e] px-3 py-2 text-sm text-[#f8f6f0]"
+          aria-label="Select case" className="min-w-0 max-w-full rounded-xl border border-[#22c55e]/30 bg-[#062c1e] px-3 py-2 text-sm text-[#f8f6f0]"
         >
           {cases.map((c) => (
             <option key={c.id} value={c.id}>

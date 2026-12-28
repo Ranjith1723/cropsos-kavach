@@ -33,7 +33,8 @@ describe('CropSOS Kavach REST API Integration', () => {
     const trackRes = await request(app)
       .get(`/api/emergency/track?case_code=${encodeURIComponent(caseCode)}&phone=9876543210`);
     expect(trackRes.status).toBe(200);
-    expect(trackRes.body.crop_case.farmer_name).toBe('Real Farmer Venkat');
+    expect(trackRes.body.crop_case.case_code).toBe(caseCode);
+    expect(trackRes.body.crop_case).not.toHaveProperty('farmer_name');
 
     // 2. Demo login CANNOT see real farmer's case!
     const demoLogin = await request(app).post('/api/auth/demo');
@@ -45,17 +46,52 @@ describe('CropSOS Kavach REST API Integration', () => {
     expect(demoCases.status).toBe(200);
     expect(demoCases.body.cases.some((c: { id: number }) => c.id === realCaseId)).toBe(false);
 
+    const second = await request(app).post('/api/auth/demo').expect(200);
+    const demoAuth = 'Bearer '+demoToken;
+    const otherAuth = 'Bearer '+second.body.token;
+    const path = '/api/cases/'+demoCases.body.cases[0].id+'/followups';
+    const before = await request(app).get(path).set('Authorization', otherAuth).expect(200);
+    await request(app).post(path).set('Authorization', demoAuth)
+      .send({ followup_day: 3, condition_status: 'improved', observations: 'Private sample' }).expect(201);
+    const after = await request(app).get(path).set('Authorization', otherAuth).expect(200);
+    expect(after.body).toEqual(before.body);
+    await request(app).post('/api/emergency/report').set('Authorization', demoAuth).send({}).expect(403);
+    await request(app).post('/api/auth/demo').set('Authorization', demoAuth).expect(200);
+    await request(app).get(path).set('Authorization', demoAuth).expect(401);
+    expect(db.prepare('PRAGMA integrity_check').get()?.integrity_check).toBe('ok');
+
     // 3. Register real expert & review the real case
     const reg = await request(app).post('/api/auth/register').send({
       name: 'Dr. Real Expert',
       email: 'expert@real.in',
       password: 'password123',
-      role: 'expert',
+      role: 'farmer',
+      consent_given: true,
       district: 'Guntur',
       village: 'Tadikonda',
     });
     expect(reg.status).toBe(201);
-    const realToken = reg.body.token as string;
+    const ownToken = reg.body.token;
+    const credentials = { email: 'expert@real.in', password: 'password123' };
+    for (const role of ['expert', 'admin']) {
+      await request(app).post('/api/auth/register').send({
+        ...credentials, email: role+'@test.in', name: 'Test User', role, consent_given: true,
+      }).expect(400);
+    }
+    for (const token of [ownToken, second.body.token]) {
+      const auth = 'Bearer ' + token;
+      await request(app).get('/api/audit-logs').set('Authorization', auth).expect(403);
+      await request(app).get('/api/cases/'+realCaseId+'/followups').set('Authorization', auth).expect(404);
+      await request(app).patch('/api/cases/'+realCaseId+'/expert-review').set('Authorization', auth).send({}).expect(404);
+    }
+    await request(app).patch('/api/cases/'+realCaseId+'/expert-review')
+      .set('Authorization', 'Bearer '+guestRes.body.tracking_token).send({}).expect(403);
+    const directory = await request(app).get('/api/experts').set('Authorization', 'Bearer '+ownToken);
+    expect(directory.body.experts).toEqual([]);
+    db.prepare("UPDATE users SET role='expert', approved=1 WHERE email=?").run(credentials.email);
+    await request(app).get('/api/cases').set('Authorization', 'Bearer '+ownToken).expect(401);
+    const login = await request(app).post('/api/auth/login').send(credentials).expect(200);
+    const realToken = login.body.token as string;
 
     // Real expert sees real case, NOT demo cases
     const realCases = await request(app)

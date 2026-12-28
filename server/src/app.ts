@@ -1,3 +1,6 @@
+import { createDatabase } from './db.js';
+import { seedDatabase } from './seed.js';
+import { randomUUID } from 'node:crypto';
 import express from 'express';
 import cors from 'cors';
 import type { DatabaseSync } from 'node:sqlite';
@@ -5,10 +8,11 @@ import { z } from 'zod';
 import {
   createRateLimiter,
   hashPassword,
-  requireAuth,
+  requireAuth as authenticate,
   signToken,
   toPublicUser,
   verifyPassword,
+  verifyToken,
   type AuthedRequest,
 } from './auth.js';
 import {
@@ -68,11 +72,11 @@ const registerSchema = z.object({
   name: z.string().min(2).max(80),
   email: z.string().email(),
   password: z.string().min(6).max(128),
-  role: z.enum(['farmer', 'volunteer', 'expert', 'admin']).default('volunteer'),
+  role: z.enum(['farmer', 'volunteer']).default('farmer'),
   district: z.string().min(2).max(60).default('Guntur'),
   village: z.string().min(2).max(60).default('Tadikonda'),
   preferred_language: z.enum(['te', 'en', 'hi']).default('te'),
-  consent_given: z.boolean().default(true),
+  consent_given: z.literal(true),
 });
 
 const loginSchema = z.object({
@@ -245,7 +249,7 @@ function insertCaseRecord(
 
   const insertedId = Number(result.lastInsertRowid);
   const prefix = isDemoFlag ? 'DEMO' : 'CSOS';
-  const caseCode = `${prefix}-${new Date().getFullYear()}-${String(insertedId).padStart(4, '0')}`;
+  const caseCode = `${prefix}-${new Date().getFullYear()}-${isDemoFlag ? String(insertedId).padStart(4, '0') : randomUUID().slice(0, 13).toUpperCase()}`;
   db.prepare('UPDATE crop_cases SET case_code = ? WHERE id = ?').run(caseCode, insertedId);
 
   writeAuditLog(
@@ -278,6 +282,87 @@ export function createApp(db: DatabaseSync) {
 
   app.use('/api', createRateLimiter(240, 60_000));
 
+
+  // Each visitor gets an independent database. No demo request falls through to live routes.
+  const live = workspaceRoutes(db);
+  const sessions = new Map<string, { db: DatabaseSync; routes: ReturnType<typeof workspaceRoutes>; until: number }>();
+  function discard(token: string) {
+    sessions.get(token)?.db.close();
+    sessions.delete(token);
+  }
+  setInterval(() => {
+    for (const [token, session] of sessions) if (session.until <= Date.now()) discard(token);
+  }, 60_000).unref();
+
+  app.post('/api/auth/demo', createRateLimiter(20, 60_000), (req, res) => {
+    const previous = req.headers.authorization?.slice(7);
+    if (previous && sessions.has(previous)) discard(previous);
+    if (sessions.size >= 40) {
+      res.status(503).json({ error: 'Demo is busy. Please try again later.' });
+      return;
+    }
+    const sandbox = createDatabase(':memory:');
+    sandbox.exec('PRAGMA max_page_count = 1536');
+    seedDatabase(sandbox);
+    const user = sandbox.prepare('SELECT * FROM users WHERE is_demo = 1').get() as unknown as User;
+    const token = signToken(user.id, user.role, true);
+    sessions.set(token, { db: sandbox, routes: workspaceRoutes(sandbox), until: Date.now()+1800000 });
+    res.json({ token, user: toPublicUser(user) });
+  });
+
+  app.use((req, res, next) => {
+    const token = req.headers.authorization?.slice(7);
+    if (!token || !verifyToken(token)?.isDemo) return live(req, res, next);
+    const session = sessions.get(token);
+    if (!session || session.until <= Date.now()) {
+      res.status(401).json({ error: 'Demo expired. Please start a new demo.' });
+      return;
+    }
+    if (/^\/api\/(?:emergency|auth\/(?:login|register))/i.test(req.path)) {
+      res.status(403).json({ error: 'Exit demo before using live services.' });
+      return;
+    }
+    session.until = Date.now()+1800000;
+    session.routes(req, res, next);
+  });
+  return app;
+}
+
+function workspaceRoutes(db: DatabaseSync) {
+  const app = express.Router();
+  const requireAuth: typeof authenticate = (req, res, next) => authenticate(req, res, () => {
+    const account = db.prepare('SELECT role, is_demo, approved FROM users WHERE id = ?').get(req.userId!);
+    if (!account || account.role !== req.userRole || account.is_demo !== Number(req.isDemo)) {
+      res.status(401).json({ error: 'Session changed. Please sign in again.' });
+      return;
+    }
+    if (!req.isDemo && ['expert', 'admin'].includes(req.userRole!) && !account.approved) {
+      res.status(403).json({ error: 'Staff verification required.' });
+      return;
+    }
+    next();
+  });
+
+  function canView(req: AuthedRequest, row: RawCropCaseRow) {
+    if (Number(req.isDemo) !== row.is_demo) return false;
+    if (req.isDemo || req.userRole === 'admin' || row.user_id === req.userId) return true;
+    return req.userRole === 'expert' && Boolean(db.prepare(
+      'SELECT 1 FROM users WHERE id = ? AND district = ? COLLATE NOCASE'
+    ).get(req.userId!, row.district));
+  }
+
+  app.use('/api/cases/:id/:operation', requireAuth, (req: AuthedRequest, res, next) => {
+    const row = db.prepare('SELECT * FROM crop_cases WHERE id = ?').get(Number(req.params.id)) as unknown as RawCropCaseRow;
+    if (!row || !canView(req, row)) {
+      res.status(404).json({ error: 'Case not found' });
+      return;
+    }
+    if (String(req.params.operation).toLowerCase() === 'expert-review' && !req.isDemo && req.userRole !== 'expert') {
+      res.status(403).json({ error: 'Verified expert required' });
+      return;
+    }
+    next();
+  });
   app.get('/api/health', (_req, res) => {
     res.json({ status: 'ok', timestamp: new Date().toISOString() });
   });
@@ -291,6 +376,10 @@ export function createApp(db: DatabaseSync) {
     }
     const { name, email, password, role, district, village, preferred_language, consent_given } =
       parsed.data;
+    if (email.toLowerCase() === 'demo@cropsos.in' || email.toLowerCase().endsWith('@guest.cropsos.in')) {
+      res.status(400).json({ error: 'Reserved address' });
+      return;
+    }
     const existing = db.prepare('SELECT id FROM users WHERE email = ?').get(email.toLowerCase());
     if (existing) {
       res.status(409).json({ error: 'Email already registered' });
@@ -327,25 +416,18 @@ export function createApp(db: DatabaseSync) {
     const user = db
       .prepare('SELECT * FROM users WHERE email = ?')
       .get(parsed.data.email.toLowerCase()) as unknown as User | undefined;
-    if (!user || !verifyPassword(parsed.data.password, user.password_hash)) {
+    if (!user || user.is_demo || !verifyPassword(parsed.data.password, user.password_hash)) {
       res.status(401).json({ error: 'Invalid email or password' });
+      return;
+    }
+    if (['expert', 'admin'].includes(user.role) && !db.prepare('SELECT id FROM users WHERE id=? AND approved=1').get(user.id)) {
+      res.status(403).json({ error: 'Staff verification required.' });
       return;
     }
     res.json({
       token: signToken(user.id, user.role, Boolean(user.is_demo)),
       user: toPublicUser(user),
     });
-  });
-
-  app.post('/api/auth/demo', (_req, res) => {
-    const user = db
-      .prepare('SELECT * FROM users WHERE email = ? AND is_demo = 1')
-      .get('demo@cropsos.in') as unknown as User | undefined;
-    if (!user) {
-      res.status(404).json({ error: 'Demo account not seeded' });
-      return;
-    }
-    res.json({ token: signToken(user.id, user.role, true), user: toPublicUser(user) });
   });
 
   app.get('/api/auth/me', requireAuth, (req: AuthedRequest, res) => {
@@ -399,7 +481,7 @@ export function createApp(db: DatabaseSync) {
       return;
     }
     const d = parsed.data;
-    const guestEmail = `emergency_${d.contact_phone.replace(/\D/g, '') || Date.now()}@guest.cropsos.in`;
+    const guestEmail = `emergency_${randomUUID()}@guest.cropsos.in`;
     let guestUser = db
       .prepare('SELECT * FROM users WHERE email = ?')
       .get(guestEmail) as unknown as User | undefined;
@@ -409,7 +491,7 @@ export function createApp(db: DatabaseSync) {
           `INSERT INTO users (name, email, password_hash, role, district, village, preferred_language, consent_given, is_demo)
            VALUES (?, ?, ?, 'farmer', ?, ?, 'te', 1, 0)`
         )
-        .run(d.farmer_name, guestEmail, hashPassword(`emg-${Date.now()}`), d.district, d.village);
+        .run(d.farmer_name, guestEmail, hashPassword(randomUUID()), d.district, d.village);
       guestUser = db
         .prepare('SELECT * FROM users WHERE id = ?')
         .get(Number(uRes.lastInsertRowid)) as unknown as User;
@@ -440,7 +522,8 @@ export function createApp(db: DatabaseSync) {
       res.status(404).json({ error: 'No matching emergency report found' });
       return;
     }
-    res.json({ crop_case: parseCaseRow(row) });
+    const { case_code, crop_name, predicted_problem_name, expert_corrected_problem, severity_level, expert_verified, expert_notes } = row;
+    res.json({ crop_case: { case_code, crop_name, predicted_problem_name, expert_corrected_problem, severity_level, expert_verified, expert_notes } });
   });
 
   // --- CropSOS Authenticated Diagnosis & Cases (Demo & Real Data Strictly Isolated) ---
@@ -468,7 +551,7 @@ export function createApp(db: DatabaseSync) {
         : (db
             .prepare('SELECT * FROM crop_cases WHERE is_demo = 0 AND user_id = ? ORDER BY id DESC')
             .all(req.userId!) as unknown as RawCropCaseRow[]);
-    res.json({ cases: rows.map(parseCaseRow) });
+    res.json({ cases: rows.filter(row => canView(req, row)).map(parseCaseRow) });
   });
 
   app.post('/api/cases', requireAuth, (req: AuthedRequest, res) => {
@@ -531,7 +614,7 @@ export function createApp(db: DatabaseSync) {
       res.status(400).json({ error: 'Invalid expert_id' });
       return;
     }
-    const expert = db.prepare('SELECT id FROM experts WHERE id = ?').get(parsed.data.expert_id);
+    const expert = db.prepare('SELECT id FROM experts WHERE id = ? AND is_demo = ?').get(parsed.data.expert_id, isDemoFlag);
     if (!expert) {
       res.status(404).json({ error: 'Expert not found' });
       return;
@@ -755,15 +838,19 @@ export function createApp(db: DatabaseSync) {
     const district = typeof req.query.district === 'string' ? req.query.district.trim() : '';
     const experts = district
       ? (db
-          .prepare('SELECT * FROM experts WHERE LOWER(district) = LOWER(?)')
-          .all(district) as unknown as Expert[])
-      : (db.prepare('SELECT * FROM experts').all() as unknown as Expert[]);
+          .prepare('SELECT * FROM experts WHERE LOWER(district) = LOWER(?) AND is_demo = ?')
+          .all(district, Number(req.isDemo)) as unknown as Expert[])
+      : (db.prepare('SELECT * FROM experts WHERE is_demo = ?').all(Number(req.isDemo)) as unknown as Expert[]);
     res.json({ experts });
   });
 
-  app.get('/api/audit-logs', requireAuth, (_req, res) => {
+  app.get('/api/audit-logs', requireAuth, (req: AuthedRequest, res) => {
+    if (req.userRole !== 'admin' || req.isDemo) {
+      res.status(403).json({ error: 'Administrator access required' });
+      return;
+    }
     const logs = db
-      .prepare('SELECT * FROM audit_logs ORDER BY id DESC LIMIT 50')
+      .prepare('SELECT a.* FROM audit_logs a JOIN users u ON u.id = a.actor_user_id WHERE u.is_demo = 0 ORDER BY a.id DESC LIMIT 50')
       .all() as unknown as AuditLog[];
     res.json({ logs });
   });
@@ -774,12 +861,9 @@ export function createApp(db: DatabaseSync) {
     const allRows = db
       .prepare('SELECT * FROM crop_cases WHERE is_demo = ?')
       .all(isDemoFlag) as unknown as RawCropCaseRow[];
-    const allCases = allRows.map(parseCaseRow);
 
-    const visibleCases =
-      req.userRole === 'expert' || req.userRole === 'admin' || req.isDemo
-        ? allCases
-        : allCases.filter((c) => c.user_id === req.userId!);
+
+    const visibleCases = allRows.filter(row => canView(req, row)).map(parseCaseRow);
 
     const claims = db
       .prepare('SELECT * FROM pmfby_claims WHERE user_id = ? AND is_demo = ?')
@@ -790,7 +874,7 @@ export function createApp(db: DatabaseSync) {
       (c) => c.urgency_tier === 'critical' || c.urgency_tier === 'urgent'
     ).length;
 
-    const outbreaks = detectOutbreaks(allCases);
+    const outbreaks = detectOutbreaks(visibleCases);
 
     const resolvedCases = visibleCases.filter((c) => c.outcome_status !== 'pending');
     const pendingFollowups = visibleCases.filter((c) => c.outcome_status === 'pending').length;

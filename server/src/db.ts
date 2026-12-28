@@ -137,6 +137,7 @@ export function createDatabase(dbPath: string): DatabaseSync {
   `);
 
   // Safe non-destructive migrations for existing databases
+  ensureColumn(db, 'users', 'approved', 'INTEGER NOT NULL DEFAULT 0');
   ensureColumn(db, 'users', 'preferred_language', "TEXT NOT NULL DEFAULT 'te'");
   ensureColumn(db, 'users', 'consent_given', 'INTEGER NOT NULL DEFAULT 1');
   ensureColumn(db, 'users', 'is_demo', 'INTEGER NOT NULL DEFAULT 0');

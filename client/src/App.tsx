@@ -54,18 +54,22 @@ export function App() {
   );
   const [queuedCount, setQueuedCount] = useState(() => getOfflineQueue().length);
 
+  const [tour, setTour] = useState(-1);
+  const [resetError, setResetError] = useState('');
   const [dashboard, setDashboard] = useState<DashboardData | null>(null);
   const [cases, setCases] = useState<CropCase[]>([]);
   const [claims, setClaims] = useState<ClaimWithCountdown[]>([]);
   const [experts, setExperts] = useState<Expert[]>([]);
 
   const loadAll = useCallback(async () => {
+    const session = getStoredToken();
     const [d, cs, cl, ex] = await Promise.all([
       api.getDashboard(),
       api.getCases(),
       api.getClaims(),
       api.getExperts(),
     ]);
+    if (!session || session !== getStoredToken()) return;
     setDashboard(d);
     setCases(cs.cases);
     setClaims(cl.claims);
@@ -73,10 +77,12 @@ export function App() {
   }, []);
 
   const syncOfflineQueue = useCallback(async () => {
+    const session = getStoredToken();
     const queue = getOfflineQueue();
     if (queue.length === 0) return;
     const remaining = [];
     for (const item of queue) {
+      if (!session || session !== getStoredToken()) return;
       try {
         if (item.kind === 'case') await api.createCase(item.payload);
         else await api.createClaim(item.payload);
@@ -84,6 +90,7 @@ export function App() {
         remaining.push(item);
       }
     }
+    if (session !== getStoredToken()) return;
     setOfflineQueue(remaining);
     setQueuedCount(remaining.length);
     if (remaining.length < queue.length) {
@@ -124,10 +131,31 @@ export function App() {
 
   async function handleAuthenticated(u: PublicUser) {
     setUser(u);
+    setQueuedCount(getOfflineQueue().length);
     await loadAll();
   }
 
+  function confirmExit() {
+    return window.confirm('Leave this workspace? Unsaved forms and any unsynced drafts in this session will be lost.');
+  }
+
+  async function resetDemo() {
+    if (!user?.is_demo || !confirmExit()) return;
+    try {
+      const session = await api.loginDemo();
+      setStoredToken(session.token);
+      setCases([]); setClaims([]); setExperts([]); setDashboard(null);
+      setTour(-1); setTab('overview'); setResetError('');
+      await handleAuthenticated(session.user);
+    } catch {
+      setResetError('Unable to refresh demo. Reload the page to reconnect.');
+    }
+  }
+
   function handleLogout() {
+    if (!confirmExit()) return;
+    setCases([]); setClaims([]); setExperts([]); setTour(-1); setResetError('');
+    setQueuedCount(0); setTab('overview'); setCropFilter('ALL');
     setStoredToken(null);
     setUser(null);
     setDashboard(null);
@@ -158,14 +186,27 @@ export function App() {
   }
 
   const t = UI_TEXT[lang];
-  const navItems = [
+  const reviewer = Boolean(user.is_demo) || user.role === 'expert';
+  const navItems = ([
     { id: 'overview', label: t.tabOverview, icon: LayoutDashboard },
     { id: 'cropsos', label: t.tabReport, icon: Stethoscope },
     { id: 'kavach', label: t.tabKavach, icon: ShieldAlert },
     { id: 'recovery', label: t.tabRecovery, icon: CalendarClock },
     { id: 'experts', label: t.tabExperts, icon: PhoneCall },
     { id: 'expertPortal', label: t.tabExpertPortal, icon: ShieldCheck },
-  ] as const;
+  ] as const).filter(item => reviewer || item.id !== 'expertPortal');
+  const steps: [Tab, string][] = [
+    ['overview', 'Check the sample village dashboard and spot reports needing attention.'],
+    ['cropsos', 'Explore the six reporting steps using fictional farmer details only.'],
+    ['expertPortal', 'Review a sample case as a simulated specialist.'],
+    ['kavach', 'Inspect a sample claim and its evidence checklist. No claim is sent.'],
+    ['recovery', 'Record a follow-up and compare the reported crop condition.'],
+    ['experts', 'Explore the illustrative expert directory.'],
+  ];
+  function visit(index: number) {
+    setTour(index);
+    if (steps[index]) setTab(steps[index][0]);
+  }
 
   const filteredCases =
     cropFilter === 'ALL' ? cases : cases.filter((c) => c.crop_name === cropFilter);
@@ -287,22 +328,22 @@ export function App() {
         )}
       </header>
 
-      {/* Strict Demo Mode Indicator Banner */}
-      {(user.is_demo === 1 || dashboard?.is_demo) && (
-        <div className="border-b border-amber-500/35 bg-amber-950/60 px-4 py-2 text-xs text-amber-200">
-          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2">
-            <span>
-              <strong>DEMO MODE:</strong> Viewing isolated illustrative demonstration records only. Real farmer data is never mixed or exposed here.
-            </span>
-            <button
-              onClick={handleLogout}
-              className="underline font-semibold text-amber-300 cursor-pointer"
-            >
-              Switch to Real Account
-            </button>
+      {user.is_demo ? (
+        <aside className="border-y border-amber-300/20 bg-amber-950/60 text-amber-100 text-xs">
+          <div className="mx-auto max-w-7xl flex flex-wrap items-center gap-4 px-5 py-3">
+            <span className="mr-auto"><strong>DEMO MODE</strong> / Sample data only. Reviews and claims are simulated. Use fictional details.</span>
+            <button className="underline cursor-pointer" onClick={() => visit(tour < 0 ? 0 : -1)}>{tour < 0 ? 'Guided tour' : 'End tour'}</button>
+            <button className="underline cursor-pointer" onClick={resetDemo}>Reset demo</button>
+            <button className="underline cursor-pointer" onClick={handleLogout}>Exit demo</button>
           </div>
-        </div>
-      )}
+          {resetError && <p role="alert">{resetError}</p>}
+          {tour >= 0 && <div className="bg-lime-100 text-emerald-950 flex flex-wrap items-center justify-center gap-4 p-4 text-sm" aria-live="polite">
+            <strong>{tour+1} / {steps.length}</strong>{steps[tour][1]}
+            {tour > 0 && <button className="underline cursor-pointer" onClick={()=>visit(tour-1)}>Back</button>}
+            <button className="cursor-pointer bg-emerald-950 text-white rounded-full px-4 py-2" onClick={()=>visit(tour===steps.length-1 ? -1 : tour+1)}>{tour===steps.length-1 ? 'Finish' : 'Next'}</button>
+          </div>}
+        </aside>
+      ) : <div className="bg-emerald-900 text-center text-sm text-lime-100 py-2">Live workspace / {user.village}, {user.district} / {user.role}</div>}
 
       {/* Offline / Sync Banner */}
       {(!isOnline || queuedCount > 0) && (
@@ -361,12 +402,19 @@ export function App() {
                 </div>
 
                 <div className="lg:col-span-7">
-                  <LivingFieldScanner
+                  {user.is_demo ? <LivingFieldScanner
                     onSelectFeature={(id) => {
                       if (id === 'zone-a') setTab('cropsos');
                       else if (id === 'zone-b' || id === 'zone-c') setTab('kavach');
                     }}
-                  />
+                  /> : <div className="rounded-3xl border border-lime-200/20 bg-emerald-950 p-6">
+                      <h3 className="text-xl font-bold">Your crop reports</h3>
+                      {cases.length === 0 && <p className="my-4">No reports yet. Register a crop problem to start tracking recovery.</p>}
+                      {cases.slice(0, 4).map(record => <div key={record.id} className="flex justify-between border-b border-white/10 py-3 text-sm">
+                        <span>{record.crop_name} / {record.village}</span><span>{record.outcome_status}</span>
+                      </div>)}
+                      <button onClick={()=>setTab('cropsos')} className="mt-5 text-lime-200 underline cursor-pointer">Open CropSOS</button>
+                    </div>}
                 </div>
               </div>
 
@@ -393,7 +441,7 @@ export function App() {
 
                 <button
                   type="button"
-                  onClick={() => setTab('expertPortal')}
+                  onClick={() => setTab(reviewer ? 'expertPortal' : 'experts')}
                   className="text-left cursor-pointer rounded-2xl border border-[#22c55e]/25 bg-[#062c1e]/75 p-4 transition hover:-translate-y-1"
                 >
                   <div className="flex items-center justify-between text-xs text-[#e7e0d0]/80">
@@ -404,7 +452,7 @@ export function App() {
                     {dashboard.summary.needs_expert_review}
                   </p>
                   <p className="mt-1 text-xs text-[#e7e0d0]/70">
-                    Open Expert Portal to verify →
+                    {reviewer ? 'Open Expert Portal' : 'Find local experts'}
                   </p>
                 </button>
 
@@ -606,7 +654,8 @@ export function App() {
                 </p>
               </div>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                {experts.map((ex) => (
+                {experts.length === 0 && <p className="text-sm text-lime-100">No verified contacts are listed yet.</p>}
+                  {experts.map((ex) => (
                   <div
                     key={ex.id}
                     className="rounded-2xl border border-[#22c55e]/20 bg-[#062c1e]/70 p-5 space-y-2"
@@ -636,7 +685,7 @@ export function App() {
           </PageTransition>
         )}
 
-        {tab === 'expertPortal' && <ExpertPortalView cases={cases} onRefresh={loadAll} />}
+        {reviewer && tab === 'expertPortal' && <ExpertPortalView cases={cases} onRefresh={loadAll} />}
       </main>
     </div>
   );

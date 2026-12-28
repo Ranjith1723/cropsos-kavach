@@ -111,7 +111,7 @@ export function CropSosView({
   // Step 5
   const [areaAcres, setAreaAcres] = useState(1.5);
   const [isSpreading, setIsSpreading] = useState(true);
-  const [consentChecked, setConsentChecked] = useState(true);
+  const [consentChecked, setConsentChecked] = useState(false);
 
   // Step 6 / Results
   const [scanning, setScanning] = useState(false);
@@ -225,7 +225,7 @@ export function CropSosView({
         setSelectedTreatmentName(firstTreatment.name);
       }
     } catch {
-      setStepError('Network unavailable for live analysis — save as an offline draft below.');
+      setStepError('Analysis unavailable. Check your connection and try again.');
     } finally {
       setScanning(false);
       setAnalysisStage('');
@@ -275,12 +275,20 @@ export function CropSosView({
         setPhotos([]);
         setDiagnoses(null);
         setStep(1);
-        await onRefresh();
+        await onRefresh().catch(() => setStepError('Saved. Refresh to see updated records.'));
       }
-    } catch {
-      enqueueOfflineItem('case', payload);
-      onOfflineQueued();
-      setStatusMsg('Saved offline! Your draft report is preserved and will sync when online.');
+    } catch (error) {
+      if (!navigator.onLine && !isGuestEmergency) {
+        try {
+          enqueueOfflineItem('case', payload);
+          onOfflineQueued();
+          setStatusMsg('Draft saved in this tab. Stay signed in to sync when online.');
+        } catch {
+          setStepError('Draft could not be stored. Keep this form open and retry.');
+        }
+      } else {
+        setStepError(error instanceof Error ? error.message : 'Submission unconfirmed. Check your connection.');
+      }
     } finally {
       setSaving(false);
     }
@@ -710,7 +718,7 @@ export function CropSosView({
                     {diagnoses[0].confidence_score}% Symptom Match
                   </span>
                   <span className="rounded-full bg-amber-500/20 px-2.5 py-0.5 text-xs font-semibold text-amber-300 uppercase">
-                    AI-Estimated Severity: {diagnoses[0].severity}
+                    Preliminary severity: {diagnoses[0].severity}
                   </span>
                 </div>
                 <h3 className="mt-1.5 text-lg font-bold text-[#f8f6f0]">{diagnoses[0].problem_name}</h3>

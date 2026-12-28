@@ -13,15 +13,23 @@ import type {
 } from './types';
 
 const TOKEN_KEY = 'cropsos_kavach_token';
-const OFFLINE_QUEUE_KEY = 'cropsos_offline_queue';
+// Keep sessions independent across tabs and never replay the legacy unowned queue.
+function queueKey() {
+  const token = getStoredToken();
+  if (!token) throw new Error('Sign in to save drafts');
+  const encoded = token.split('.')[0].replace(/-/g, '+').replace(/_/g, '/');
+  const { session } = JSON.parse(atob(encoded));
+  if (!session) throw new Error('Please sign in again');
+  return 'cropsos_drafts_' + session;
+}
 
 export function getStoredToken(): string | null {
-  return localStorage.getItem(TOKEN_KEY);
+  return sessionStorage.getItem(TOKEN_KEY);
 }
 
 export function setStoredToken(token: string | null): void {
-  if (token) localStorage.setItem(TOKEN_KEY, token);
-  else localStorage.removeItem(TOKEN_KEY);
+  if (token) sessionStorage.setItem(TOKEN_KEY, token);
+  else sessionStorage.removeItem(TOKEN_KEY);
 }
 
 export function speakText(text: string, lang: LangCode = 'en'): void {
@@ -42,7 +50,7 @@ export interface OfflineQueuedItem {
 
 export function getOfflineQueue(): OfflineQueuedItem[] {
   try {
-    const raw = localStorage.getItem(OFFLINE_QUEUE_KEY);
+    const raw = sessionStorage.getItem(queueKey());
     return raw ? (JSON.parse(raw) as OfflineQueuedItem[]) : [];
   } catch {
     return [];
@@ -57,11 +65,11 @@ export function enqueueOfflineItem(kind: 'case' | 'claim', payload: Record<strin
     payload,
     createdAt: new Date().toISOString(),
   });
-  localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(queue));
+  sessionStorage.setItem(queueKey(), JSON.stringify(queue));
 }
 
 export function setOfflineQueue(items: OfflineQueuedItem[]): void {
-  localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(items));
+  sessionStorage.setItem(queueKey(), JSON.stringify(items));
 }
 
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
